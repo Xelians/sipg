@@ -18,6 +18,8 @@
  */
 package fr.xelians.sipg.service.sedajson;
 
+import fr.xelians.sipg.service.common.OmissionListener;
+
 /**
  * La classe SedaJsonConfigBuilder facilite la création d'un objet SedaJsonConfig en suivant le
  * principe de conception du pattern builder.
@@ -42,6 +44,8 @@ public class SedaJsonConfigBuilder {
   private boolean identifyFileFormat = true;
   private boolean xmlId = true;
   private long maxManifestSize = DEFAULT_MAX_MANIFEST_SIZE;
+  private boolean signingInformationExtended = false;
+  private OmissionListener omissionListener;
 
   private SedaJsonConfigBuilder() {}
 
@@ -199,6 +203,35 @@ public class SedaJsonConfigBuilder {
   }
 
   /**
+   * Spécifie si le bloc libre Extended de SigningInformation est écrit. False par défaut. Ce bloc a
+   * été ajouté au schéma SEDA JSON 2.0 après sa publication : un destinataire qui utilise une
+   * version antérieure du schéma refuse le manifeste. Si l'option est désactivée, le bloc est
+   * traité comme un élément non supporté.
+   *
+   * @param signingInformationExtended si le bloc Extended de SigningInformation est écrit
+   * @return le builder
+   * @see #strict(boolean)
+   */
+  public SedaJsonConfigBuilder signingInformationExtended(boolean signingInformationExtended) {
+    this.signingInformationExtended = signingInformationExtended;
+    return this;
+  }
+
+  /**
+   * Spécifie l'écouteur des éléments omis lors de la conversion d'une archive. Il permet, en mode
+   * non strict, de connaître les éléments du modèle que l'archive générée ne transporte pas, avec
+   * l'unité d'archive concernée. Aucun écouteur par défaut.
+   *
+   * @param omissionListener l'écouteur des éléments omis, ou null
+   * @return le builder
+   * @see #strict(boolean)
+   */
+  public SedaJsonConfigBuilder omissionListener(OmissionListener omissionListener) {
+    this.omissionListener = omissionListener;
+    return this;
+  }
+
+  /**
    * Instancie la classe SedaJsonConfig selon les paramètres précédemment spécifiés dans le builder.
    *
    * @return la configuration SEDA JSON
@@ -216,6 +249,8 @@ public class SedaJsonConfigBuilder {
         useMemory,
         identifyFileFormat,
         xmlId,
-        maxManifestSize);
+        maxManifestSize,
+        signingInformationExtended,
+        omissionListener);
   }
 }

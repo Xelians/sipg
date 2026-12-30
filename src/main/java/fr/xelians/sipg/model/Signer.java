@@ -18,9 +18,14 @@
  */
 package fr.xelians.sipg.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.Temporal;
 import java.util.Objects;
 
 /**
@@ -36,6 +41,9 @@ public class Signer extends Agent {
 
   /** Date et heure de signature. */
   protected LocalDateTime signingTime;
+
+  /** Décalage horaire de la date et heure de signature, ou null s'il n'est pas connu. */
+  protected ZoneOffset signingTimeOffset;
 
   /** Instancie la classe. */
   public Signer() {
@@ -110,6 +118,7 @@ public class Signer extends Agent {
    *
    * @return la date et heure de validation
    */
+  @JsonIgnore
   public LocalDateTime getSigningTime() {
     return signingTime;
   }
@@ -119,8 +128,38 @@ public class Signer extends Agent {
    *
    * @param signingTime la date et heure de validation
    */
+  @JsonIgnore
   public void setSigningTime(LocalDateTime signingTime) {
     this.signingTime = signingTime;
+    this.signingTimeOffset = null;
+  }
+
+  /**
+   * Spécifie la date et heure de signature, avec son décalage horaire.
+   *
+   * @param signingTime la date et heure de signature
+   */
+  @JsonIgnore
+  public void setOffsetSigningTime(OffsetDateTime signingTime) {
+    this.signingTime = DateTimes.toLocal(signingTime);
+    this.signingTimeOffset = DateTimes.toOffset(signingTime);
+  }
+
+  /**
+   * Indique la date et heure de signature, avec son décalage horaire.
+   *
+   * @return la date, ou null si la date ou son décalage horaire n'est pas connu
+   * @see #getSigningTime()
+   */
+  @JsonIgnore
+  public OffsetDateTime getOffsetSigningTime() {
+    return DateTimes.toOffsetDateTime(signingTime, signingTimeOffset);
+  }
+
+  // Forme json : la date et son décalage horaire forment une seule propriété
+  @JsonProperty("signingTime")
+  Temporal signingTimeToJson() {
+    return DateTimes.join(signingTime, signingTimeOffset);
   }
 
   @Override
@@ -135,11 +174,12 @@ public class Signer extends Agent {
       return false;
     }
     Signer signer = (Signer) o;
-    return Objects.equals(signingTime, signer.signingTime);
+    return Objects.equals(signingTime, signer.signingTime)
+        && Objects.equals(signingTimeOffset, signer.signingTimeOffset);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(super.hashCode(), signingTime);
+    return Objects.hash(super.hashCode(), signingTime, signingTimeOffset);
   }
 }

@@ -27,6 +27,7 @@ import com.fasterxml.jackson.databind.ObjectWriter;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import fr.xelians.sipg.model.ArchiveTransfer;
+import fr.xelians.sipg.service.common.ConversionContext;
 import fr.xelians.sipg.service.common.ProgressEvent;
 import fr.xelians.sipg.service.common.ProgressListener;
 import fr.xelians.sipg.service.common.ProgressState;
@@ -121,7 +122,7 @@ public class SedaJsonService {
     } catch (IOException ex) {
       throw new SipException("Unable to write archive to " + zipPath, ex);
     } catch (ExecutionException ex) {
-      throw new SipException("Unable to write archive to " + zipPath, ex);
+      throw ConversionContext.failure("Unable to write archive to " + zipPath, ex, null);
     } catch (InterruptedException ex) {
       Thread.currentThread().interrupt();
       throw new SipException("Unable to write archive to " + zipPath, ex);
@@ -153,7 +154,7 @@ public class SedaJsonService {
       validateBytes(
           getWriter(config).writeValueAsBytes(SedaJsonConverter.convert(archive, config)));
     } catch (IOException | ExecutionException ex) {
-      throw new SipException("Unable to validate archive", ex);
+      throw ConversionContext.failure("Unable to validate archive", ex, null);
     } catch (InterruptedException ex) {
       Thread.currentThread().interrupt();
       throw new SipException("Unable to validate archive", ex);
@@ -230,7 +231,7 @@ public class SedaJsonService {
     } catch (IOException ex) {
       throw new SipException("Unable to marshal archive", ex);
     } catch (ExecutionException ex) {
-      throw new SipException("Unable to marshal archive", ex);
+      throw ConversionContext.failure("Unable to marshal archive", ex, null);
     } catch (InterruptedException ex) {
       Thread.currentThread().interrupt();
       throw new SipException("Unable to marshal archive", ex);

@@ -1,8 +1,8 @@
 //
-// Ce fichier a été généré par Eclipse Implementation of JAXB, v4.0.8 
+// Ce fichier a été généré par Eclipse Implementation of JAXB, v4.0.9 
 // Voir https://eclipse-ee4j.github.io/jaxb-ri 
 // Toute modification apportée à ce fichier sera perdue lors de la recompilation du schéma source.
-// Généré le : 2026.05.12 à 12:09:37 PM CEST
+// Généré le : 2026.12.30 à 08:22:08 AM CET
 //
 
 package fr.gouv.culture.archivesdefrance.seda.v22;
@@ -363,6 +363,56 @@ public class ObjectFactory {
      */
     public ReferencedObjectType createReferencedObjectType() {
         return new ReferencedObjectType();
+    }
+
+    /**
+     * Create an instance of {@link SigningInformationType }
+     * 
+     * @return
+     *     the new instance of {@link SigningInformationType }
+     */
+    public SigningInformationType createSigningInformationType() {
+        return new SigningInformationType();
+    }
+
+    /**
+     * Create an instance of {@link ExtendedType }
+     * 
+     * @return
+     *     the new instance of {@link ExtendedType }
+     */
+    public ExtendedType createExtendedType() {
+        return new ExtendedType();
+    }
+
+    /**
+     * Create an instance of {@link SignatureDescriptionType }
+     * 
+     * @return
+     *     the new instance of {@link SignatureDescriptionType }
+     */
+    public SignatureDescriptionType createSignatureDescriptionType() {
+        return new SignatureDescriptionType();
+    }
+
+    /**
+     * Create an instance of {@link TimestampingInformationType }
+     * 
+     * @return
+     *     the new instance of {@link TimestampingInformationType }
+     */
+    public TimestampingInformationType createTimestampingInformationType() {
+        return new TimestampingInformationType();
+    }
+
+    /**
+     * Create an instance of {@link AdditionalProofType }
+     * 
+     * @return
+     *     the new instance of {@link AdditionalProofType }
+     */
+    public AdditionalProofType createAdditionalProofType() {
+        return new AdditionalProofType();
     }
 
     /**

@@ -37,6 +37,8 @@
  */
 package fr.xelians.sipg.service.sedav2;
 
+import fr.xelians.sipg.service.common.OmissionListener;
+
 /**
  * La classe Sedav2ConfigBuilder facilite la création d'un objet Sedav2Config en suivant le principe
  * de conception du pattern builder.
@@ -56,6 +58,8 @@ public class SedaConfigBuilder {
   private boolean checkDigest = true;
   private boolean useMemory = false;
   private boolean identifyFileFormat = true;
+  private boolean seda22SigningInformation = false;
+  private OmissionListener omissionListener;
 
   private SedaConfigBuilder() {}
 
@@ -114,10 +118,13 @@ public class SedaConfigBuilder {
   }
 
   /**
-   * Spécifie si la conversion doit être stricte. False par défaut.
+   * Spécifie si la conversion doit être stricte. En mode strict, un élément du modèle que la
+   * version du SEDA ne supporte pas provoque une exception. En mode non strict, il est omis et
+   * signalé à l'écouteur des éléments omis. True par défaut.
    *
    * @param strict si la conversion doit être stricte
    * @return le builder
+   * @see #omissionListener(OmissionListener)
    */
   public SedaConfigBuilder strict(boolean strict) {
     this.strict = strict;
@@ -183,6 +190,38 @@ public class SedaConfigBuilder {
   }
 
   /**
+   * Spécifie si l'élément SigningInformation, y compris son bloc Extended, est écrit en SEDA v2.2.
+   * False par défaut. Cet élément est toléré par le schéma SEDA v2.2 de Vitam, avec lequel SipG
+   * valide les archives. Un destinataire qui utilise un autre schéma SEDA v2.2 peut donc refuser
+   * l'archive. Si l'option est désactivée, l'élément est traité comme un élément non supporté.
+   *
+   * <p>L'option est sans effet en SEDA v2.1, qui ne supporte pas cet élément, et en SEDA v2.3, où
+   * il est toujours écrit.
+   *
+   * @param seda22SigningInformation si l'élément SigningInformation est écrit en SEDA v2.2
+   * @return le builder
+   * @see #strict(boolean)
+   */
+  public SedaConfigBuilder seda22SigningInformation(boolean seda22SigningInformation) {
+    this.seda22SigningInformation = seda22SigningInformation;
+    return this;
+  }
+
+  /**
+   * Spécifie l'écouteur des éléments omis lors de la conversion d'une archive. Il permet, en mode
+   * non strict, de connaître les éléments du modèle que l'archive générée ne transporte pas, avec
+   * l'unité d'archive concernée. Aucun écouteur par défaut.
+   *
+   * @param omissionListener l'écouteur des éléments omis, ou null
+   * @return le builder
+   * @see #strict(boolean)
+   */
+  public SedaConfigBuilder omissionListener(OmissionListener omissionListener) {
+    this.omissionListener = omissionListener;
+    return this;
+  }
+
+  /**
    * Instancie la classe Sedav2Config selon les paramètres précédemment spécifiés dans le builder.
    *
    * @return la configuration SEDA v2
@@ -198,6 +237,8 @@ public class SedaConfigBuilder {
         checkSize,
         checkDigest,
         useMemory,
-        identifyFileFormat);
+        identifyFileFormat,
+        seda22SigningInformation,
+        omissionListener);
   }
 }

@@ -264,6 +264,57 @@ SedaConfig config = SedaConfigBuilder.builder()
 ...
 ```
 
+En mode strict (par défaut), un élément du modèle que la version du SEDA ne supporte pas provoque une exception. En mode
+non strict, il est omis. Un écouteur permet de connaître les éléments omis et les unités d'archives concernées.
+
+Code :
+```
+List<OmittedElement> omittedElements = new ArrayList<>();
+SedaConfig config = SedaConfigBuilder.builder()
+  .strict(false)
+  .omissionListener(omittedElements::add)
+  .build();
+Sedav2Service.getV23Instance().write(archiveTransfer, sipPath, config);
+omittedElements.forEach(e -> System.out.println(e.element() + " : " + e.message()));
+```
+
+Lorsqu'une unité d'archive est la cause d'une erreur, l'exception est une `ArchiveUnitException` : son message donne
+l'identifiant et le titre de l'unité, que la méthode `getArchiveUnit()` permet de retrouver.
+
+### Signatures
+
+Les dates sont spécifiées sans décalage horaire (`withSigningTime(LocalDateTime)`) ou avec
+(`withOffsetSigningTime(OffsetDateTime)`). Une signature désigne par
+défaut l'objet de l'unité qui la porte et, si aucune empreinte n'est spécifiée, reprend l'empreinte calculée pour cet objet.
+
+Code :
+```
+Signature signature = new Signature();
+signature.addSigner(SignerBuilder.builder()
+  .withFullName("Jeanne Martin")
+  .withOffsetSigningTime(OffsetDateTime.now())
+  .build());
+signature.setValidator(validator);
+signature.setSignedObject(new DataObjectRef(signedUnit)); // facultatif : objet d'une autre unité
+archiveUnit.addSignature(signature);
+```
+
+L'élément Signature est supporté en SEDA v2.1 et v2.2, et l'élément SigningInformation en SEDA v2.3.
+
+Le schéma SEDA v2.2 de Vitam tolère aussi l'élément SigningInformation. Par défaut, SipG ne l'écrit pas en SEDA v2.2, car un
+destinataire qui utilise un autre schéma peut refuser l'archive. Une option permet de l'écrire.
+
+Code :
+```
+SedaConfig config = SedaConfigBuilder.builder()
+  .seda22SigningInformation(true)
+  .build();
+Sedav2Service.getV22Instance().write(archiveTransfer, sipPath, config);
+```
+
+De même, le bloc libre Extended de SigningInformation n'est écrit en SEDA JSON que si l'option `signingInformationExtended`
+de SedaJsonConfigBuilder est activée, car les versions antérieures du schéma SEDA JSON 2.0 le refusent.
+
 ## Contribuer au projet
 1. Forker le projet Github
 2. Créer sa propre branche (git checkout -b newFeature)

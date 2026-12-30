@@ -18,8 +18,13 @@
  */
 package fr.xelians.sipg.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.Temporal;
 import java.util.Objects;
 
 /**
@@ -44,6 +49,9 @@ public class Event {
 
   /** La date et heure de l'événement. */
   protected LocalDateTime dateTime;
+
+  /** Décalage horaire de la date et heure de l'évènement, ou null s'il n'est pas connu. */
+  protected ZoneOffset dateTimeOffset;
 
   /** Le détail sur l'événement. */
   protected String detail;
@@ -154,6 +162,7 @@ public class Event {
    *
    * @return la date et l'heure
    */
+  @JsonIgnore
   public LocalDateTime getDateTime() {
     return dateTime;
   }
@@ -163,8 +172,38 @@ public class Event {
    *
    * @param dateTime la date et l'heure
    */
+  @JsonIgnore
   public void setDateTime(LocalDateTime dateTime) {
     this.dateTime = dateTime;
+    this.dateTimeOffset = null;
+  }
+
+  /**
+   * Spécifie la date et heure de l'évènement, avec son décalage horaire.
+   *
+   * @param dateTime la date et heure de l'évènement
+   */
+  @JsonIgnore
+  public void setOffsetDateTime(OffsetDateTime dateTime) {
+    this.dateTime = DateTimes.toLocal(dateTime);
+    this.dateTimeOffset = DateTimes.toOffset(dateTime);
+  }
+
+  /**
+   * Indique la date et heure de l'évènement, avec son décalage horaire.
+   *
+   * @return la date, ou null si la date ou son décalage horaire n'est pas connu
+   * @see #getDateTime()
+   */
+  @JsonIgnore
+  public OffsetDateTime getOffsetDateTime() {
+    return DateTimes.toOffsetDateTime(dateTime, dateTimeOffset);
+  }
+
+  // Forme json : la date et son décalage horaire forment une seule propriété
+  @JsonProperty("dateTime")
+  Temporal dateTimeToJson() {
+    return DateTimes.join(dateTime, dateTimeOffset);
   }
 
   /**
@@ -269,6 +308,7 @@ public class Event {
     hash = 11 * hash + Objects.hashCode(this.typeCode);
     hash = 11 * hash + Objects.hashCode(this.type);
     hash = 11 * hash + Objects.hashCode(this.dateTime);
+    hash = 11 * hash + Objects.hashCode(this.dateTimeOffset);
     hash = 11 * hash + Objects.hashCode(this.detail);
     hash = 11 * hash + Objects.hashCode(this.outcome);
     hash = 11 * hash + Objects.hashCode(this.outcomeDetail);
@@ -319,7 +359,8 @@ public class Event {
     if (!Objects.equals(this.detailData, other.detailData)) {
       return false;
     }
-    return Objects.equals(this.dateTime, other.dateTime);
+    return Objects.equals(this.dateTime, other.dateTime)
+        && Objects.equals(this.dateTimeOffset, other.dateTimeOffset);
   }
 
   /**
@@ -337,7 +378,7 @@ public class Event {
         + ", type="
         + type
         + ", dateTime="
-        + dateTime
+        + DateTimes.join(dateTime, dateTimeOffset)
         + ", detail="
         + detail
         + ", outcome="

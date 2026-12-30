@@ -19,14 +19,20 @@
 
 package fr.xelians.sipg.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.Temporal;
 import java.util.Objects;
 
 /**
  * La classe TimestampingInformation contient les informations d'horodatage dans un contexte de
  * signature.
  *
- * <p>Supporté en SEDA v2.3
+ * <p>Supporté en SEDA v2.3, et en SEDA v2.2 si l'option seda22SigningInformation est activée
  *
  * @author Emmanuel Deviller
  * @see SigningInformation
@@ -35,6 +41,9 @@ public class TimestampingInformation {
 
   /** Horodatage de la signature. */
   protected LocalDateTime timeStamp;
+
+  /** Décalage horaire de l'horodatage de la signature, ou null s'il n'est pas connu. */
+  protected ZoneOffset timeStampOffset;
 
   /** Information d'horodatage additionnelle. */
   protected String additionalTimestampingInformation;
@@ -61,6 +70,7 @@ public class TimestampingInformation {
    *
    * @return l'horodatage de la signature.
    */
+  @JsonIgnore
   public LocalDateTime getTimeStamp() {
     return timeStamp;
   }
@@ -70,8 +80,45 @@ public class TimestampingInformation {
    *
    * @param timeStamp l'horodatage de la signature
    */
+  @JsonIgnore
   public void setTimeStamp(LocalDateTime timeStamp) {
     this.timeStamp = timeStamp;
+    this.timeStampOffset = null;
+  }
+
+  /**
+   * Spécifie l'horodatage de la signature, avec son décalage horaire.
+   *
+   * @param timeStamp l'horodatage de la signature
+   */
+  @JsonIgnore
+  public void setOffsetTimeStamp(OffsetDateTime timeStamp) {
+    this.timeStamp = DateTimes.toLocal(timeStamp);
+    this.timeStampOffset = DateTimes.toOffset(timeStamp);
+  }
+
+  /**
+   * Indique l'horodatage de la signature, avec son décalage horaire.
+   *
+   * @return la date, ou null si la date ou son décalage horaire n'est pas connu
+   * @see #getTimeStamp()
+   */
+  @JsonIgnore
+  public OffsetDateTime getOffsetTimeStamp() {
+    return DateTimes.toOffsetDateTime(timeStamp, timeStampOffset);
+  }
+
+  // Forme json : la date et son décalage horaire forment une seule propriété
+  @JsonProperty("timeStamp")
+  Temporal timeStampToJson() {
+    return DateTimes.join(timeStamp, timeStampOffset);
+  }
+
+  @JsonProperty("timeStamp")
+  @JsonDeserialize(using = DateTimes.Deserializer.class)
+  void timeStampFromJson(Temporal timeStamp) {
+    this.timeStamp = DateTimes.toLocal(timeStamp);
+    this.timeStampOffset = DateTimes.toOffset(timeStamp);
   }
 
   /**
@@ -98,6 +145,7 @@ public class TimestampingInformation {
 
     TimestampingInformation that = (TimestampingInformation) o;
     return Objects.equals(getTimeStamp(), that.getTimeStamp())
+        && Objects.equals(getOffsetTimeStamp(), that.getOffsetTimeStamp())
         && Objects.equals(
             getAdditionalTimestampingInformation(), that.getAdditionalTimestampingInformation());
   }
@@ -105,6 +153,7 @@ public class TimestampingInformation {
   @Override
   public int hashCode() {
     int result = Objects.hashCode(getTimeStamp());
+    result = 31 * result + Objects.hashCode(getOffsetTimeStamp());
     result = 31 * result + Objects.hashCode(getAdditionalTimestampingInformation());
     return result;
   }

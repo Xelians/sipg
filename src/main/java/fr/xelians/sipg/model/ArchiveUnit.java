@@ -26,6 +26,7 @@ import fr.xelians.sipg.utils.SipUtils;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
@@ -1896,6 +1897,17 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addCustodialItem(String value, LocalDateTime when) {
     custodialItems.add(new CustodialItem(value, when));
+  }
+
+  /**
+   * Ajoute à la liste des changements un changement dont la date comporte un décalage horaire.
+   *
+   * @param value l'intitulé du changement à ajouter
+   * @param when la date du changement à ajouter
+   * @see #addCustodialItem(String, LocalDateTime)
+   */
+  public void addOffsetCustodialItem(String value, OffsetDateTime when) {
+    custodialItems.add(CustodialItem.ofOffset(value, when));
   }
 
   /**

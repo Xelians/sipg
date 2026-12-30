@@ -1,8 +1,8 @@
 //
-// Ce fichier a été généré par Eclipse Implementation of JAXB, v4.0.8 
+// Ce fichier a été généré par Eclipse Implementation of JAXB, v4.0.9 
 // Voir https://eclipse-ee4j.github.io/jaxb-ri 
 // Toute modification apportée à ce fichier sera perdue lors de la recompilation du schéma source.
-// Généré le : 2026.05.12 à 12:09:37 PM CEST
+// Généré le : 2026.12.30 à 08:22:08 AM CET
 //
 
 package fr.gouv.culture.archivesdefrance.seda.v22;
@@ -47,6 +47,7 @@ import org.w3c.dom.Element;
     "any"
 })
 @XmlSeeAlso({
+    ExtendedType.class,
     OrganizationDescriptiveMetadataType.class,
     SignatureMessageType.class,
     TextTechnicalMetadataType.class,

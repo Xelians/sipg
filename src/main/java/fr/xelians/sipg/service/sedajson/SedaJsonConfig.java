@@ -18,6 +18,8 @@
  */
 package fr.xelians.sipg.service.sedajson;
 
+import fr.xelians.sipg.service.common.OmissionListener;
+
 /**
  * La classe SedaJsonConfig représente la configuration utilisée lors de la conversion et de la
  * validation d'une archive au standard SEDA JSON. Les valeurs par défaut sont définies dans la
@@ -38,6 +40,9 @@ package fr.xelians.sipg.service.sedajson;
  * @param xmlId spécifie si un identifiant unique XmlId est généré pour chaque unité d'archive et
  *     chaque objet de données
  * @param maxManifestSize spécifie la taille maximale en octets du manifeste lors de la validation
+ * @param signingInformationExtended spécifie si le bloc libre Extended de SigningInformation est
+ *     écrit
+ * @param omissionListener spécifie l'écouteur des éléments omis, ou null
  * @author Emmanuel Deviller
  * @see SedaJsonConfigBuilder
  */
@@ -53,8 +58,57 @@ public record SedaJsonConfig(
     boolean useMemory,
     boolean identifyFileFormat,
     boolean xmlId,
-    long maxManifestSize) {
+    long maxManifestSize,
+    boolean signingInformationExtended,
+    OmissionListener omissionListener) {
 
   /** The constant DEFAULT. */
   public static final SedaJsonConfig DEFAULT = SedaJsonConfigBuilder.builder().build();
+
+  /**
+   * Instancie une configuration sans écouteur des éléments omis, ni bloc Extended dans
+   * SigningInformation.
+   *
+   * @param validate voir SedaJsonConfig
+   * @param format voir SedaJsonConfig
+   * @param indent voir SedaJsonConfig
+   * @param thread voir SedaJsonConfig
+   * @param strict voir SedaJsonConfig
+   * @param checkBinary voir SedaJsonConfig
+   * @param checkSize voir SedaJsonConfig
+   * @param checkDigest voir SedaJsonConfig
+   * @param useMemory voir SedaJsonConfig
+   * @param identifyFileFormat voir SedaJsonConfig
+   * @param xmlId voir SedaJsonConfig
+   * @param maxManifestSize voir SedaJsonConfig
+   */
+  public SedaJsonConfig(
+      boolean validate,
+      boolean format,
+      int indent,
+      int thread,
+      boolean strict,
+      boolean checkBinary,
+      boolean checkSize,
+      boolean checkDigest,
+      boolean useMemory,
+      boolean identifyFileFormat,
+      boolean xmlId,
+      long maxManifestSize) {
+    this(
+        validate,
+        format,
+        indent,
+        thread,
+        strict,
+        checkBinary,
+        checkSize,
+        checkDigest,
+        useMemory,
+        identifyFileFormat,
+        xmlId,
+        maxManifestSize,
+        false,
+        null);
+  }
 }

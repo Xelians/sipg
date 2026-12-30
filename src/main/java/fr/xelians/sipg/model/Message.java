@@ -18,7 +18,13 @@
  */
 package fr.xelians.sipg.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.Temporal;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -38,6 +44,9 @@ public abstract class Message {
   /** La date du message. */
   protected LocalDateTime date;
 
+  /** Décalage horaire de la date du message, ou null s'il n'est pas connu. */
+  protected ZoneOffset dateOffset;
+
   /** L'identifiant du message. */
   protected String messageIdentifier;
 
@@ -52,6 +61,7 @@ public abstract class Message {
    *
    * @return la date du message
    */
+  @JsonIgnore
   public LocalDateTime getDate() {
     return date;
   }
@@ -61,8 +71,45 @@ public abstract class Message {
    *
    * @param date la date du message
    */
+  @JsonIgnore
   public void setDate(LocalDateTime date) {
     this.date = date;
+    this.dateOffset = null;
+  }
+
+  /**
+   * Spécifie la date du message, avec son décalage horaire.
+   *
+   * @param date la date du message
+   */
+  @JsonIgnore
+  public void setOffsetDate(OffsetDateTime date) {
+    this.date = DateTimes.toLocal(date);
+    this.dateOffset = DateTimes.toOffset(date);
+  }
+
+  /**
+   * Indique la date du message, avec son décalage horaire.
+   *
+   * @return la date, ou null si la date ou son décalage horaire n'est pas connu
+   * @see #getDate()
+   */
+  @JsonIgnore
+  public OffsetDateTime getOffsetDate() {
+    return DateTimes.toOffsetDateTime(date, dateOffset);
+  }
+
+  // Forme json : la date et son décalage horaire forment une seule propriété
+  @JsonProperty("date")
+  Temporal dateToJson() {
+    return DateTimes.join(date, dateOffset);
+  }
+
+  @JsonProperty("date")
+  @JsonDeserialize(using = DateTimes.Deserializer.class)
+  void dateFromJson(Temporal date) {
+    this.date = DateTimes.toLocal(date);
+    this.dateOffset = DateTimes.toOffset(date);
   }
 
   /**

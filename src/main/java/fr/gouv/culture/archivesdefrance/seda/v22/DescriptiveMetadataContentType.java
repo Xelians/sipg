@@ -1,8 +1,8 @@
 //
-// Ce fichier a été généré par Eclipse Implementation of JAXB, v4.0.8 
+// Ce fichier a été généré par Eclipse Implementation of JAXB, v4.0.9 
 // Voir https://eclipse-ee4j.github.io/jaxb-ri 
 // Toute modification apportée à ce fichier sera perdue lors de la recompilation du schéma source.
-// Généré le : 2026.05.12 à 12:09:37 PM CEST
+// Généré le : 2026.12.30 à 08:22:08 AM CET
 //
 
 package fr.gouv.culture.archivesdefrance.seda.v22;
@@ -85,6 +85,7 @@ import org.w3c.dom.Element;
     "dateLitteral",
     "event",
     "signature",
+    "signingInformation",
     "gps",
     "originatingSystemIdReplyTo",
     "textContent",
@@ -362,6 +363,12 @@ public class DescriptiveMetadataContentType {
      */
     @XmlElement(name = "Signature")
     protected List<SignatureType> signature;
+    /**
+     * Contient toutes les informations relatives à la signature.
+     * 
+     */
+    @XmlElement(name = "SigningInformation")
+    protected SigningInformationType signingInformation;
     /**
      * Coordonnées gps complétées ou vérifiées par un utilisateur. Fait référence à des coordonnées traitées par un utilisateur et non à des coordonnées captées.
      * 
@@ -1597,6 +1604,31 @@ public class DescriptiveMetadataContentType {
             signature = new ArrayList<>();
         }
         return this.signature;
+    }
+
+    /**
+     * Contient toutes les informations relatives à la signature.
+     * 
+     * @return
+     *     possible object is
+     *     {@link SigningInformationType }
+     *     
+     */
+    public SigningInformationType getSigningInformation() {
+        return signingInformation;
+    }
+
+    /**
+     * Définit la valeur de la propriété signingInformation.
+     * 
+     * @param value
+     *     allowed object is
+     *     {@link SigningInformationType }
+     *     
+     * @see #getSigningInformation()
+     */
+    public void setSigningInformation(SigningInformationType value) {
+        this.signingInformation = value;
     }
 
     /**

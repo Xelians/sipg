@@ -30,7 +30,10 @@ import java.nio.file.Path;
 import java.text.Normalizer;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -60,10 +63,10 @@ import org.apache.commons.lang3.Validate;
  */
 public final class SipUtils {
 
+  private static final int MAX_XML_OFFSET_SECONDS = 14 * 60 * 60;
+
   public static final String NOT_NULL = "the %s argument must be not null";
   private static final DateTimeFormatter YYYYMMDD = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-  private static final DateTimeFormatter YYYYMMDD_HMS =
-      DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
 
   private SipUtils() {}
 
@@ -217,20 +220,79 @@ public final class SipUtils {
   }
 
   /**
-   * Convertit la date en XML au format "yyyy-MM-dd'T'HH:mm:ss".
+   * Convertit la date en XML au format "yyyy-MM-dd'T'HH:mm:ss", suivi des fractions de seconde si
+   * la date en comporte.
    *
    * @param date la date
    * @return la date formatée
    */
   public static XMLGregorianCalendar toXmlDateTime(LocalDateTime date) {
-    Validate.notNull(date, NOT_NULL, "date");
+    return toXmlDateTime(date, null);
+  }
+
+  /**
+   * Convertit la date en XML au format "yyyy-MM-dd'T'HH:mm:ss", suivi des fractions de seconde si
+   * la date en comporte, puis du décalage horaire s'il est connu.
+   *
+   * @param date la date
+   * @param offsetDate la même date avec son décalage horaire, ou null s'il n'est pas connu
+   * @return la date formatée
+   */
+  public static XMLGregorianCalendar toXmlDateTime(LocalDateTime date, OffsetDateTime offsetDate) {
+    String dateTime = toIsoDateTime(date, offsetDate);
 
     try {
-      return DatatypeFactory.newInstance().newXMLGregorianCalendar(date.format(YYYYMMDD_HMS));
-    } catch (DatatypeConfigurationException ex) {
+      return DatatypeFactory.newInstance().newXMLGregorianCalendar(dateTime);
+    } catch (DatatypeConfigurationException | IllegalArgumentException ex) {
       throw new SipException(
-          String.format("Unable to convert Date %s to XMLGregorianCalendar", date), ex);
+          String.format("Unable to convert Date %s to XMLGregorianCalendar", dateTime), ex);
     }
+  }
+
+  /**
+   * Convertit la date en XML ou, si elle n'est pas spécifiée, la date courante à la seconde près.
+   *
+   * @param date la date, ou null
+   * @param offsetDate la même date avec son décalage horaire, ou null s'il n'est pas connu
+   * @return la date formatée
+   * @see #toXmlDateTime(LocalDateTime, OffsetDateTime)
+   */
+  public static XMLGregorianCalendar toXmlDateTimeOrNow(
+      LocalDateTime date, OffsetDateTime offsetDate) {
+    return date == null
+        ? toXmlDateTime(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS))
+        : toXmlDateTime(date, offsetDate);
+  }
+
+  /**
+   * Formate la date selon la norme ISO 8601, avec les fractions de seconde si la date en comporte
+   * et le décalage horaire s'il est connu.
+   *
+   * <p>Un décalage horaire que XML ne sait pas représenter (avec des secondes, ou de plus de 14
+   * heures) est remplacé par UTC, sans changer l'instant désigné.
+   *
+   * @param date la date
+   * @param offsetDate la même date avec son décalage horaire, ou null s'il n'est pas connu
+   * @return la date formatée
+   */
+  public static String toIsoDateTime(LocalDateTime date, OffsetDateTime offsetDate) {
+    Validate.notNull(date, NOT_NULL, "date");
+
+    if (offsetDate == null) {
+      return date.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
+    }
+    OffsetDateTime dateTime =
+        isXmlOffset(offsetDate.getOffset())
+            ? offsetDate
+            : offsetDate.withOffsetSameInstant(ZoneOffset.UTC);
+    return dateTime.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+  }
+
+  // XML n'accepte que les décalages en heures et minutes, jusqu'à 14 heures. Les heures locales
+  // antérieures aux fuseaux horaires ont un décalage en secondes (+00:09:21 à Paris avant 1911)
+  private static boolean isXmlOffset(ZoneOffset offset) {
+    int seconds = offset.getTotalSeconds();
+    return seconds % 60 == 0 && Math.abs(seconds) <= MAX_XML_OFFSET_SECONDS;
   }
 
   /**

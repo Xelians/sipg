@@ -41,7 +41,10 @@ import static fr.xelians.sipg.utils.SipUtils.*;
 
 import fr.gouv.culture.archivesdefrance.seda.v23.*;
 import fr.xelians.sipg.model.*;
+import fr.xelians.sipg.service.common.ConversionContext;
 import fr.xelians.sipg.service.sedav2.SedaConfig;
+import fr.xelians.sipg.service.sedav2.SedaOmissions;
+import fr.xelians.sipg.service.sedav2.SedaRequirements;
 import fr.xelians.sipg.utils.DroidUtils;
 import fr.xelians.sipg.utils.SipException;
 import fr.xelians.sipg.utils.SipUtils;
@@ -52,7 +55,6 @@ import java.io.OutputStream;
 import java.io.StringReader;
 import java.math.BigInteger;
 import java.nio.file.*;
-import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -95,15 +97,20 @@ class Sedav23Converter {
   private final ObjectFactory sedav2Factory = new ObjectFactory();
   private final DocumentBuilder documentBuilder;
   private final FileSystem zipArchive;
-  private final boolean isStrict;
+  private final ConversionContext context;
+  private final SedaRequirements requirements;
   private final boolean identifyFileFormat;
 
   private final HashMap<ArchiveUnit, ArchiveUnitType> archiveMap = new HashMap<>();
-  private final ArrayList<Runnable> postProcessors = new ArrayList<>();
 
-  private Sedav23Converter(FileSystem zipArchive, SedaConfig config) {
+  private Sedav23Converter(
+      FileSystem zipArchive,
+      SedaConfig config,
+      ConversionContext context,
+      SedaRequirements requirements) {
     this.zipArchive = zipArchive;
-    this.isStrict = config.strict();
+    this.context = context;
+    this.requirements = requirements;
     this.identifyFileFormat = config.identifyFileFormat();
 
     try {
@@ -115,94 +122,59 @@ class Sedav23Converter {
   }
 
   /**
-   * Convertit une archive en archive SEDA v2.2. Cette fonction permet de s'assurer que la structure
-   * de l'archive est valide.
+   * Convertit une archive en transfert SEDA v2.3. Les objets binaires sont copiés dans le paquet
+   * zip spécifié par le paramètre zipArchive. En l'absence de paquet zip, leurs empreintes et leurs
+   * tailles sont calculées, mais aucun objet binaire n'est copié.
    *
    * @param archiveTransfer l'archive à convertir
-   * @return l 'archive au format SEDA v2.2
-   * @throws ExecutionException the execution exception
-   * @throws InterruptedException the interrupted exception
-   */
-  public static ArchiveTransferType convertToArchiveTransferType(ArchiveTransfer archiveTransfer)
-      throws ExecutionException, InterruptedException {
-    return convertToArchiveTransferType(archiveTransfer, null, SedaConfig.DEFAULT);
-  }
-
-  /**
-   * Convertit une archive en transfert SEDA v2.2. Cette fonction permet de s'assurer que la
-   * structure de l'archive est valide.
-   *
-   * @param archiveTransfer l'archive à convertir
+   * @param zipArchive le paquet zip de destination, ou null
    * @param config la configuration utilisée lors de la conversion
-   * @return l 'archive au format SEDA v2.2
+   * @param context le contexte de la conversion
+   * @param requirements les contrôles des champs obligatoires
+   * @return l 'archive au format SEDA v2.3
    * @throws ExecutionException the execution exception
    * @throws InterruptedException the interrupted exception
    */
   static ArchiveTransferType convertToArchiveTransferType(
-      ArchiveTransfer archiveTransfer, SedaConfig config)
-      throws ExecutionException, InterruptedException {
-    return convertToArchiveTransferType(archiveTransfer, null, config);
-  }
-
-  /**
-   * Convertit une archive en transfert SEDA v2.2. L'archive convertie est créée dans le paquet zip
-   * spécifié par le paramètre zipArchive.
-   *
-   * @param archiveTransfer l'archive à convertir
-   * @param zipArchive le paquet zip de destination
-   * @return l 'archive au format SEDA v2.2
-   * @throws ExecutionException the execution exception
-   * @throws InterruptedException the interrupted exception
-   */
-  static ArchiveTransferType convertToArchiveTransferType(
-      ArchiveTransfer archiveTransfer, FileSystem zipArchive)
-      throws ExecutionException, InterruptedException {
-    return convertToArchiveTransferType(archiveTransfer, zipArchive, SedaConfig.DEFAULT);
-  }
-
-  /**
-   * Convertit une archive en transfert SEDA v2.2. L'archive convertie est créée dans le paquet zip
-   * spécifié par le paramètre zipArchive.
-   *
-   * @param archiveTransfer l'archive à convertir
-   * @param zipArchive le paquet zip de destination
-   * @param config la configuration utilisée lors de la conversion
-   * @return l 'archive au format SEDA v2.2
-   * @throws ExecutionException the execution exception
-   * @throws InterruptedException the interrupted exception
-   */
-  static ArchiveTransferType convertToArchiveTransferType(
-      ArchiveTransfer archiveTransfer, FileSystem zipArchive, SedaConfig config)
+      ArchiveTransfer archiveTransfer,
+      FileSystem zipArchive,
+      SedaConfig config,
+      ConversionContext context,
+      SedaRequirements requirements)
       throws ExecutionException, InterruptedException {
     Validate.notNull(archiveTransfer, SipUtils.NOT_NULL, "archiveTransfer");
     Validate.notNull(config, SipUtils.NOT_NULL, "config");
 
-    Sedav23Converter converter = new Sedav23Converter(zipArchive, config);
+    Sedav23Converter converter = new Sedav23Converter(zipArchive, config, context, requirements);
     ArchiveTransferType att = converter.toArchiveTransferType(archiveTransfer);
     executeAndWait(converter, config);
     return att;
   }
 
   /**
-   * Convertit une archive en delivery SEDA v2.2. L'archive convertie est créée dans le paquet zip
+   * Convertit une archive en delivery SEDA v2.3. L'archive convertie est créée dans le paquet zip
    * spécifié par le paramètre zipArchive.
    *
    * @param archiveDeliveryRequestReply l'archive à convertir
    * @param zipArchive le paquet zip de destination
    * @param config la configuration utilisée lors de la conversion
-   * @return l 'archive au format SEDA v2.2
+   * @param context le contexte de la conversion
+   * @param requirements les contrôles des champs obligatoires
+   * @return l 'archive au format SEDA v2.3
    * @throws ExecutionException the execution exception
    * @throws InterruptedException the interrupted exception
    */
   static ArchiveDeliveryRequestReplyType convertToArchiveDeliveryRequestReplyType(
       ArchiveDeliveryRequestReply archiveDeliveryRequestReply,
       FileSystem zipArchive,
-      SedaConfig config)
+      SedaConfig config,
+      ConversionContext context,
+      SedaRequirements requirements)
       throws ExecutionException, InterruptedException {
     Validate.notNull(archiveDeliveryRequestReply, SipUtils.NOT_NULL, "archiveTransfer");
     Validate.notNull(config, SipUtils.NOT_NULL, "config");
 
-    Sedav23Converter converter = new Sedav23Converter(zipArchive, config);
+    Sedav23Converter converter = new Sedav23Converter(zipArchive, config, context, requirements);
     ArchiveDeliveryRequestReplyType del =
         converter.toArchiveDeliveryRequestReplyType(archiveDeliveryRequestReply);
     executeAndWait(converter, config);
@@ -236,8 +208,7 @@ class Sedav23Converter {
             RandomStringUtils.secure().nextAlphabetic(32).toLowerCase());
     att.setMessageIdentifier(mi);
 
-    LocalDateTime gcd = SipUtils.getIfNull(transfer.getDate(), LocalDateTime.now());
-    att.setDate(SipUtils.toXmlDateTime(gcd));
+    att.setDate(SipUtils.toXmlDateTimeOrNow(transfer.getDate(), transfer.getOffsetDate()));
 
     CodeListVersions clv =
         SipUtils.getIfNull(transfer.getCodeListVersions(), new CodeListVersions());
@@ -280,7 +251,7 @@ class Sedav23Converter {
     att.setDataObjectPackage(dopt);
 
     // 2nd pass
-    postProcessors.forEach(Runnable::run);
+    context.runDeferredActions();
 
     return att;
   }
@@ -295,8 +266,7 @@ class Sedav23Converter {
             RandomStringUtils.secure().nextAlphabetic(32).toLowerCase());
     del.setMessageIdentifier(mi);
 
-    LocalDateTime gcd = SipUtils.getIfNull(delivery.getDate(), LocalDateTime.now());
-    del.setDate(SipUtils.toXmlDateTime(gcd));
+    del.setDate(SipUtils.toXmlDateTimeOrNow(delivery.getDate(), delivery.getOffsetDate()));
 
     CodeListVersions clv =
         SipUtils.getIfNull(delivery.getCodeListVersions(), new CodeListVersions());
@@ -313,6 +283,12 @@ class Sedav23Converter {
         e -> del.setMessageRequestIdentifier(toIdentifierType(e)));
     ifNotNull(delivery.getUnitIdentifier(), e -> del.getUnitIdentifier().add(toIdentifierType(e)));
     ifNotNull(delivery.getRequester(), e -> del.setRequester(toOrganizationWithIdType(e)));
+
+    if (StringUtils.isNotBlank(delivery.getSignature())
+        || !delivery.getSignatureElements().isEmpty()) {
+      context.omitted(
+          "Signature", "SipG does not write the Signature of an ArchiveDeliveryRequestReply");
+    }
 
     DataObjectPackageType dopt = sedav2Factory.createDataObjectPackageType();
 
@@ -331,7 +307,7 @@ class Sedav23Converter {
     del.setDataObjectPackage(dopt);
 
     // 2nd pass
-    postProcessors.forEach(Runnable::run);
+    context.runDeferredActions();
 
     return del;
   }
@@ -352,16 +328,16 @@ class Sedav23Converter {
     int size = dogt.getBinaryDataObjectOrPhysicalDataObject().size();
 
     if (unit.getBinaryMasterDataObject() != null) {
-      addBinaryDataObjectType(dogt, unit.getBinaryMasterDataObject());
+      addBinaryDataObjectType(dogt, unit, unit.getBinaryMasterDataObject());
     }
     if (unit.getDisseminationDataObject() != null) {
-      addBinaryDataObjectType(dogt, unit.getDisseminationDataObject());
+      addBinaryDataObjectType(dogt, unit, unit.getDisseminationDataObject());
     }
     if (unit.getThumbnailDataObject() != null) {
-      addBinaryDataObjectType(dogt, unit.getThumbnailDataObject());
+      addBinaryDataObjectType(dogt, unit, unit.getThumbnailDataObject());
     }
     if (unit.getTextContentDataObject() != null) {
-      addBinaryDataObjectType(dogt, unit.getTextContentDataObject());
+      addBinaryDataObjectType(dogt, unit, unit.getTextContentDataObject());
     }
 
     if (dogt.getBinaryDataObjectOrPhysicalDataObject().size() != size) {
@@ -369,7 +345,8 @@ class Sedav23Converter {
     }
   }
 
-  private void addBinaryDataObjectType(DataObjectGroupType dogt, BinaryDataObject bdo) {
+  private void addBinaryDataObjectType(
+      DataObjectGroupType dogt, ArchiveUnit unit, BinaryDataObject bdo) {
     // A supplied path is asked for by the zip task, not here: a supplier usually creates the file
     // it returns, and every file would otherwise exist before the first one is zipped
     Path binaryPath = bdo.getBinaryPath();
@@ -401,24 +378,30 @@ class Sedav23Converter {
     }
 
     dogt.getBinaryDataObjectOrPhysicalDataObject().add(bdot);
-    tasks.add(new ZipTask(pathSupplier, removePath, this.identifyFileFormat, bdot));
+    tasks.add(new ZipTask(unit, pathSupplier, removePath, this.identifyFileFormat, bdot));
   }
 
   private ArchiveUnitType toArchiveUnitType(ArchiveUnit unit, DataObjectPackageType dopt) {
+    return context.inUnit(unit, () -> convertArchiveUnit(unit, dopt));
+  }
 
-    if (isStrict) {
-      if (!unit.getDataObjectSystemIds().isEmpty()) {
-        throw new SipException("SEDA 2.3 does not support deprecated DataObjectSystemId.");
-      }
-      if (!unit.getSignatures().isEmpty()) {
-        throw new SipException("SEDA 2.3 does not support deprecated Signature element.");
-      }
+  // Rapporte les éléments de l'unité que SipG n'écrit pas en SEDA 2.3
+  private void reportOmissions(ArchiveUnit unit) {
+    SedaOmissions.report(unit, context, "2.3");
+    if (!unit.getSignatures().isEmpty()) {
+      context.unsupported("Signature", "SEDA 2.3 does not support deprecated Signature element.");
     }
+  }
+
+  private ArchiveUnitType convertArchiveUnit(ArchiveUnit unit, DataObjectPackageType dopt) {
+
+    reportOmissions(unit);
 
     ArchiveUnitType aut = sedav2Factory.createArchiveUnitType();
     // if no archive unit id set we use auto inc ids
     aut.setId(StringUtils.isNotEmpty(unit.getId()) ? unit.getId() : incAndGetCounter());
     archiveMap.put(unit, aut);
+    context.register(aut, unit);
 
     DataObjectGroupType dogt = sedav2Factory.createDataObjectGroupType();
     dogt.setId(incAndGetCounter());
@@ -446,6 +429,9 @@ class Sedav23Converter {
         dogt.setLogBook(lbt);
       }
       dopt.getDataObjectGroupOrBinaryDataObjectOrPhysicalDataObject().add(dogt);
+    } else if (!unit.getObjectGroupLogbookEvents().isEmpty()) {
+      context.omitted(
+          "ObjectGroupLogbookEvents", "The logbook of an object group requires a data object");
     }
 
     // ArchiveUnitProfile
@@ -535,55 +521,43 @@ class Sedav23Converter {
   }
 
   private void setManagement(ArchiveUnit unit, ArchiveUnitType aut) {
-    ManagementType mt = sedav2Factory.createManagementType();
-
     if (unit.getUpdateOperation() != null) {
-      mt.setUpdateOperation(toUpdateOperationType(unit.getUpdateOperation()));
+      managementOf(aut).setUpdateOperation(toUpdateOperationType(unit.getUpdateOperation()));
     }
 
     if (unit.getAccessRules() != null) {
-      mt.setAccessRule(toAccessRuleType(unit.getAccessRules()));
+      managementOf(aut).setAccessRule(toAccessRuleType(unit.getAccessRules()));
     }
 
     if (unit.getDisseminationRules() != null) {
-      mt.setDisseminationRule(toDisseminationRuleType(unit.getDisseminationRules()));
+      managementOf(aut).setDisseminationRule(toDisseminationRuleType(unit.getDisseminationRules()));
     }
 
     if (unit.getReuseRules() != null) {
-      mt.setReuseRule(toReuseRuleType(unit.getReuseRules()));
+      managementOf(aut).setReuseRule(toReuseRuleType(unit.getReuseRules()));
     }
 
     if (unit.getAppraisalRules() != null) {
-      mt.setAppraisalRule(toAppraisalRuleType(unit.getAppraisalRules()));
+      managementOf(aut).setAppraisalRule(toAppraisalRuleType(unit.getAppraisalRules()));
     }
 
     if (unit.getStorageRules() != null) {
-      mt.setStorageRule(toStorageRuleType(unit.getStorageRules()));
+      managementOf(aut).setStorageRule(toStorageRuleType(unit.getStorageRules()));
     }
 
     if (unit.getClassificationRules() != null) {
-      mt.setClassificationRule(toClassificationRuleType(unit.getClassificationRules()));
+      managementOf(aut)
+          .setClassificationRule(toClassificationRuleType(unit.getClassificationRules()));
     }
 
     if (unit.getHoldRules() != null) {
-      mt.setHoldRule(toHoldRuleType(unit.getHoldRules()));
+      managementOf(aut).setHoldRule(toHoldRuleType(unit.getHoldRules()));
     }
 
     if (!unit.getLogbookEvents().isEmpty()) {
       LogBookType lbt = sedav2Factory.createLogBookType();
       unit.getLogbookEvents().forEach(event -> lbt.getEvent().add(toEventType(event)));
-      mt.setLogBook(lbt);
-    }
-
-    if (mt.getUpdateOperation() != null
-        || mt.getAccessRule() != null
-        || mt.getAppraisalRule() != null
-        || mt.getDisseminationRule() != null
-        || mt.getReuseRule() != null
-        || mt.getStorageRule() != null
-        || mt.getClassificationRule() != null
-        || mt.getLogBook() != null) {
-      aut.setManagement(mt);
+      managementOf(aut).setLogBook(lbt);
     }
   }
 
@@ -655,64 +629,79 @@ class Sedav23Converter {
 
     SigningInformation signing = unit.getSigningInformation();
 
-    if (signing != null) {
-
-      SigningInformationType sit = sedav2Factory.createSigningInformationType();
-
-      List<SigningRole> roles = signing.getSigningRoles();
-      roles.forEach(e -> sit.getSigningRole().add(SigningRoleType.valueOf(e.toString())));
-
-      List<DetachedSigningRole> droles = signing.getDetachedSigningRoles();
-      droles.forEach(
-          e -> sit.getDetachedSigningRole().add(DetachedSigningRoleType.valueOf(e.toString())));
-
-      signing
-          .getSignedDocumentReferenceIds()
-          .forEach(e -> sit.getSignedDocumentReferenceId().add(e));
-
-      signing
-          .getTimestampingInformations()
-          .forEach(
-              e -> {
-                TimestampingInformationType tit = sedav2Factory.createTimestampingInformationType();
-                ifNotNull(e.getTimeStamp(), f -> tit.setTimeStamp(toXmlDateTime(f)));
-                ifNotNull(
-                    e.getAdditionalTimestampingInformation(),
-                    tit::setAdditionalTimestampingInformation);
-                sit.getTimestampingInformation().add(tit);
-              });
-
-      if (!signing.getAdditionalProofInformation().isEmpty()) {
-        AdditionalProofType apt = sedav2Factory.createAdditionalProofType();
-        signing
-            .getAdditionalProofInformation()
-            .forEach(e -> apt.getAdditionalProofInformation().add(e));
-        sit.getAdditionalProof().add(apt);
-      }
-
-      signing
-          .getSignatureDescriptions()
-          .forEach(
-              e -> {
-                SignatureDescriptionType sdt = sedav2Factory.createSignatureDescriptionType();
-                ifNotNull(e.getSigningType(), sdt::setSigningType);
-                ifNotNull(e.getSigner(), f -> sdt.setSigner(toSignerType(f)));
-                ifNotNull(e.getValidator(), f -> sdt.setValidator(toValidatorType(f)));
-                sit.getSignatureDescription().add(sdt);
-              });
-
-      if (!sit.getAdditionalProof().isEmpty()
-          || !sit.getSigningRole().isEmpty()
-          || !sit.getSignedDocumentReferenceId().isEmpty()
-          || !sit.getDetachedSigningRole().isEmpty()
-          || !sit.getSignatureDescription().isEmpty()
-          || sit.getTimestampingInformation() != null) {
-        dmct.setSigningInformation(sit);
-      }
+    if (signing == null || signing.isEmpty()) {
+      return;
     }
+
+    SigningInformationType sit = sedav2Factory.createSigningInformationType();
+
+    List<SigningRole> roles = signing.getSigningRoles();
+    roles.forEach(e -> sit.getSigningRole().add(SigningRoleType.valueOf(e.toString())));
+
+    List<DetachedSigningRole> droles = signing.getDetachedSigningRoles();
+    droles.forEach(
+        e -> sit.getDetachedSigningRole().add(DetachedSigningRoleType.valueOf(e.toString())));
+
+    signing.getSignedDocumentReferenceIds().forEach(e -> sit.getSignedDocumentReferenceId().add(e));
+
+    // L'identifiant de l'unité référencée n'est connu qu'une fois toutes les unités converties
+    for (ArchiveUnitRef ref : signing.getSignedDocumentReferences()) {
+      context.defer(
+          () -> {
+            ArchiveUnitType reference = archiveMap.get(ref.getReference());
+            if (reference == null) {
+              throw new SipException(
+                  "The archive unit of the signed document does not exist in the sip");
+            }
+            sit.getSignedDocumentReferenceId().add(reference.getId());
+          });
+    }
+
+    signing
+        .getTimestampingInformations()
+        .forEach(
+            e -> {
+              TimestampingInformationType tit = sedav2Factory.createTimestampingInformationType();
+              ifNotNull(
+                  e.getTimeStamp(),
+                  f -> tit.setTimeStamp(SipUtils.toXmlDateTime(f, e.getOffsetTimeStamp())));
+              ifNotNull(
+                  e.getAdditionalTimestampingInformation(),
+                  tit::setAdditionalTimestampingInformation);
+              sit.getTimestampingInformation().add(tit);
+            });
+
+    if (!signing.getAdditionalProofInformation().isEmpty()) {
+      AdditionalProofType apt = sedav2Factory.createAdditionalProofType();
+      signing
+          .getAdditionalProofInformation()
+          .forEach(e -> apt.getAdditionalProofInformation().add(e));
+      sit.getAdditionalProof().add(apt);
+    }
+
+    signing
+        .getSignatureDescriptions()
+        .forEach(
+            e -> {
+              SignatureDescriptionType sdt = sedav2Factory.createSignatureDescriptionType();
+              ifNotNull(e.getSigningType(), sdt::setSigningType);
+              ifNotNull(e.getSigner(), f -> sdt.setSigner(toSignerType(f)));
+              ifNotNull(e.getValidator(), f -> sdt.setValidator(toValidatorType(f)));
+              sit.getSignatureDescription().add(sdt);
+            });
+
+    if (!signing.getExtendedElements().isEmpty()) {
+      ExtendedType et = sedav2Factory.createExtendedType();
+      signing.getExtendedElements().forEach(e -> et.getAny().add(toNode(e)));
+      sit.setExtended(et);
+    }
+
+    requirements.check(signing);
+    dmct.setSigningInformation(sit);
   }
 
   private SignerType toSignerType(Signer signer) {
+    requirements.check(signer);
     SignerType st = sedav2Factory.createSignerType();
     ifNotBlank(signer.getFirstName(), st::setFirstName);
     ifNotBlank(signer.getBirthName(), st::setBirthName);
@@ -724,7 +713,9 @@ class Sedav23Converter {
     ifNotNull(signer.getDeathDate(), e -> st.setDeathDate(SipUtils.toXmlDate(e)));
     ifNotNull(signer.getBirthPlace(), e -> st.setBirthPlace(toPlaceType(e)));
     ifNotNull(signer.getDeathPlace(), e -> st.setDeathPlace(toPlaceType(e)));
-    ifNotNull(signer.getSigningTime(), e -> st.setSigningTime(SipUtils.toXmlDateTime(e)));
+    ifNotNull(
+        signer.getSigningTime(),
+        e -> st.setSigningTime(SipUtils.toXmlDateTime(e, signer.getOffsetSigningTime())));
 
     st.getNationality().addAll(signer.getNationalities());
     st.getIdentifier().addAll(signer.getIdentifiers());
@@ -737,6 +728,7 @@ class Sedav23Converter {
   }
 
   private ValidatorType toValidatorType(Validator validator) {
+    requirements.check(validator);
     ValidatorType vt = sedav2Factory.createValidatorType();
     ifNotBlank(validator.getFirstName(), vt::setFirstName);
     ifNotBlank(validator.getBirthName(), vt::setBirthName);
@@ -748,7 +740,9 @@ class Sedav23Converter {
     ifNotNull(validator.getDeathDate(), e -> vt.setDeathDate(SipUtils.toXmlDate(e)));
     ifNotNull(validator.getBirthPlace(), e -> vt.setBirthPlace(toPlaceType(e)));
     ifNotNull(validator.getDeathPlace(), e -> vt.setDeathPlace(toPlaceType(e)));
-    ifNotNull(validator.getValidationTime(), e -> vt.setValidationTime(SipUtils.toXmlDateTime(e)));
+    ifNotNull(
+        validator.getValidationTime(),
+        e -> vt.setValidationTime(SipUtils.toXmlDateTime(e, validator.getOffsetValidationTime())));
 
     vt.getNationality().addAll(validator.getNationalities());
     vt.getIdentifier().addAll(validator.getIdentifiers());
@@ -793,9 +787,17 @@ class Sedav23Converter {
     }
   }
 
+  // Le bloc Management n'est créé que si l'unité possède au moins un de ses éléments
+  private ManagementType managementOf(ArchiveUnitType aut) {
+    if (aut.getManagement() == null) {
+      aut.setManagement(sedav2Factory.createManagementType());
+    }
+    return aut.getManagement();
+  }
+
   private void setArchiveUnitReferences(ArchiveUnit unit, ArchiveUnitType aut) {
     for (ArchiveUnitRef ref : unit.getReferences()) {
-      postProcessors.add(
+      context.defer(
           () -> {
             ArchiveUnit au = ref.getReference();
             ArchiveUnitType reference = archiveMap.get(au);
@@ -867,7 +869,7 @@ class Sedav23Converter {
         sedav2Factory.createDataObjectOrArchiveUnitReferenceType();
 
     if (relationRef instanceof ArchiveUnitRef) {
-      postProcessors.add(
+      context.defer(
           () -> {
             ArchiveUnit au = (ArchiveUnit) relationRef.getReference();
             ArchiveUnitType aut = archiveMap.get(au);
@@ -878,7 +880,7 @@ class Sedav23Converter {
             dooaurt.setArchiveUnitRefId(aut);
           });
     } else if (relationRef instanceof DataObjectRef) {
-      postProcessors.add(
+      context.defer(
           () -> {
             ArchiveUnit au = (ArchiveUnit) relationRef.getReference();
             ArchiveUnitType aut = archiveMap.get(au);
@@ -912,7 +914,9 @@ class Sedav23Converter {
   private CustodialHistoryItemType toCustodialHistoryItemType(CustodialItem custodialItem) {
     CustodialHistoryItemType chit = sedav2Factory.createCustodialHistoryItemType();
     ifNotNull(custodialItem.getValue(), chit::setValue);
-    ifNotNull(custodialItem.getWhen(), e -> chit.setWhen(SipUtils.toXmlDateTime(e).toString()));
+    ifNotNull(
+        custodialItem.getWhen(),
+        e -> chit.setWhen(SipUtils.toXmlDateTime(e, custodialItem.getOffsetWhen()).toString()));
     return chit;
   }
 
@@ -936,8 +940,12 @@ class Sedav23Converter {
     ifNotNull(fileInfo.getCreatingOsVersion(), fit::setCreatingOsVersion);
     ifNotNull(
         fileInfo.getDateCreatedByApplication(),
-        e -> fit.setDateCreatedByApplication(SipUtils.toXmlDateTime(e)));
-    ifNotNull(fileInfo.getLastModified(), e -> fit.setLastModified(SipUtils.toXmlDateTime(e)));
+        e ->
+            fit.setDateCreatedByApplication(
+                SipUtils.toXmlDateTime(e, fileInfo.getOffsetDateCreatedByApplication())));
+    ifNotNull(
+        fileInfo.getLastModified(),
+        e -> fit.setLastModified(SipUtils.toXmlDateTime(e, fileInfo.getOffsetLastModified())));
     return fit;
   }
 
@@ -1030,7 +1038,7 @@ class Sedav23Converter {
       }
       if (rule.getHoldReason() != null) {
         QName qreason = new QName(EXT_NS, "HoldReason");
-        String reason = rule.getHoldOwner();
+        String reason = rule.getHoldReason();
         elts.add(new JAXBElement<>(qreason, String.class, reason));
       }
       if (rule.getPreventRearrangement() != null) {
@@ -1101,10 +1109,8 @@ class Sedav23Converter {
       art.setFinalAction(FinalActionAppraisalCodeType.DESTROY);
     }
 
-    if (isStrict) {
-      if (appraisalRule.getDuration() != null) {
-        throw new SipException("SEDA 2.3 does not support Duration");
-      }
+    if (appraisalRule.getDuration() != null) {
+      context.unsupported("Duration", "SEDA 2.3 does not support Duration");
     }
     return art;
   }
@@ -1150,8 +1156,11 @@ class Sedav23Converter {
   }
 
   private <T extends EventType> T fillEventType(T et, Event event) {
+    requirements.check(event);
     ifNotNull(event.getIdentifier(), et::setEventIdentifier);
-    ifNotNull(event.getDateTime(), e -> et.setEventDateTime(SipUtils.toXmlDateTime(e).toString()));
+    ifNotNull(
+        event.getDateTime(),
+        e -> et.setEventDateTime(SipUtils.toXmlDateTime(e, event.getOffsetDateTime()).toString()));
     ifNotNull(event.getDetail(), e -> et.setEventDetail(toTextType(e)));
     ifNotNull(event.getDetailData(), et::setEventDetailData);
     ifNotNull(event.getOutcome(), et::setOutcome);
@@ -1163,6 +1172,7 @@ class Sedav23Converter {
   }
 
   private AgentType toAgentType(Agent agent) {
+    requirements.check(agent);
     AgentType at = sedav2Factory.createAgentType();
     ifNotBlank(agent.getFirstName(), at::setFirstName);
     ifNotBlank(agent.getBirthName(), at::setBirthName);
@@ -1199,13 +1209,14 @@ class Sedav23Converter {
     CodeListVersionsType clvt = sedav2Factory.createCodeListVersionsType();
     clvt.setId(code.getId());
 
-    if (isStrict) {
-      if (code.getSignatureStatusCodeListVersion() != null) {
-        throw new SipException("SEDA 2.3 does not support SignatureStatusCodeListVersion");
-      }
-      if (code.getFileEncodingCodeListVersion() != null) {
-        throw new SipException("SEDA 2.3 does not support FileEncodingCodeListVersion");
-      }
+    if (code.getSignatureStatusCodeListVersion() != null) {
+      context.unsupported(
+          "SignatureStatusCodeListVersion",
+          "SEDA 2.3 does not support SignatureStatusCodeListVersion");
+    }
+    if (code.getFileEncodingCodeListVersion() != null) {
+      context.unsupported(
+          "FileEncodingCodeListVersion", "SEDA 2.3 does not support FileEncodingCodeListVersion");
     }
 
     ifNotBlank(
@@ -1276,31 +1287,34 @@ class Sedav23Converter {
     return ct;
   }
 
+  private OrganizationDescriptiveMetadataType toOrganizationDescriptiveMetadata(Agency agency) {
+    if (StringUtils.isBlank(agency.getName())) {
+      if (!agency.getElements().isEmpty()) {
+        context.omitted(
+            "OrganizationDescriptiveMetadata",
+            "The elements of an agency are only written if the agency has a name");
+      }
+      return null;
+    }
+
+    OrganizationDescriptiveMetadataType odmt =
+        sedav2Factory.createOrganizationDescriptiveMetadataType();
+    odmt.getAny().add(toNode(new Element("Name", agency.getName())));
+    agency.getElements().forEach(e -> odmt.getAny().add(toNode(e)));
+    return odmt;
+  }
+
   private OrganizationType toOrganizationType(Agency agency) {
     OrganizationType ot = sedav2Factory.createOrganizationType();
     ot.setIdentifier(toIdentifierType(agency.getIdentifier()));
-    if (StringUtils.isNotBlank(agency.getName())) {
-      OrganizationDescriptiveMetadataType odmt =
-          sedav2Factory.createOrganizationDescriptiveMetadataType();
-
-      ifNotNull(agency.getName(), e -> odmt.getAny().add(toNode(new Element("Name", e))));
-      agency.getElements().forEach(e -> odmt.getAny().add(toNode(e)));
-      ot.setOrganizationDescriptiveMetadata(odmt);
-    }
+    ot.setOrganizationDescriptiveMetadata(toOrganizationDescriptiveMetadata(agency));
     return ot;
   }
 
   private OrganizationWithIdType toOrganizationWithIdType(Agency agency) {
     OrganizationWithIdType ot = sedav2Factory.createOrganizationWithIdType();
     ot.setIdentifier(toIdentifierType(agency.getIdentifier()));
-    if (StringUtils.isNotBlank(agency.getName())) {
-      OrganizationDescriptiveMetadataType odmt =
-          sedav2Factory.createOrganizationDescriptiveMetadataType();
-
-      ifNotNull(agency.getName(), e -> odmt.getAny().add(toNode(new Element("Name", e))));
-      agency.getElements().forEach(e -> odmt.getAny().add(toNode(e)));
-      ot.setOrganizationDescriptiveMetadata(odmt);
-    }
+    ot.setOrganizationDescriptiveMetadata(toOrganizationDescriptiveMetadata(agency));
     return ot;
   }
 
@@ -1359,6 +1373,7 @@ class Sedav23Converter {
 
   private class ZipTask implements Callable<Void> {
 
+    private final ArchiveUnit unit;
     private final Supplier<Path> pathSupplier;
     private final boolean removePath;
     private final BinaryDataObjectType bdot;
@@ -1367,16 +1382,19 @@ class Sedav23Converter {
     /**
      * Instantiates a new Zip task.
      *
+     * @param unit the archive unit of the binary, used to report errors
      * @param pathSupplier the supplier of the binary path, called when the task runs
      * @param removePath whether the binary file is deleted once zipped
      * @param identifyFileFormat whether the format of the binary file is identified
      * @param bdot the bdot
      */
     public ZipTask(
+        ArchiveUnit unit,
         Supplier<Path> pathSupplier,
         boolean removePath,
         boolean identifyFileFormat,
         BinaryDataObjectType bdot) {
+      this.unit = unit;
       this.pathSupplier = pathSupplier;
       this.removePath = removePath;
       this.identifyFileFormat = identifyFileFormat;
@@ -1446,7 +1464,7 @@ class Sedav23Converter {
         } catch (IOException ioex) {
           // Ignore
         }
-        throw new SipException("Fail to complete ZipTask for " + binaryPath, ex);
+        throw ConversionContext.failure("Fail to complete ZipTask for " + binaryPath, ex, unit);
       }
 
       // Void

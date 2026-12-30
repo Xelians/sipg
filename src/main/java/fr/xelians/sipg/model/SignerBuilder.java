@@ -18,8 +18,14 @@
  */
 package fr.xelians.sipg.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.Temporal;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -43,6 +49,7 @@ public class SignerBuilder {
   private Place deathPlace;
   private String corpName;
   private LocalDateTime signingTime;
+  private ZoneOffset signingTimeOffset;
 
   private List<String> nationality = new ArrayList<>();
   private List<String> identifier = new ArrayList<>();
@@ -179,8 +186,32 @@ public class SignerBuilder {
    * @param signingTime la date et l'heure
    * @return le builder
    */
+  @JsonIgnore
   public SignerBuilder withSigningTime(LocalDateTime signingTime) {
     this.signingTime = signingTime;
+    this.signingTimeOffset = null;
+    return this;
+  }
+
+  /**
+   * Spécifie la date et heure de signature, avec son décalage horaire.
+   *
+   * @param signingTime la date et heure de signature
+   * @return le builder
+   */
+  @JsonIgnore
+  public SignerBuilder withOffsetSigningTime(OffsetDateTime signingTime) {
+    this.signingTime = DateTimes.toLocal(signingTime);
+    this.signingTimeOffset = DateTimes.toOffset(signingTime);
+    return this;
+  }
+
+  // Forme json : la date et son décalage horaire forment une seule propriété
+  @JsonProperty("signingTime")
+  @JsonDeserialize(using = DateTimes.Deserializer.class)
+  SignerBuilder signingTimeFromJson(Temporal signingTime) {
+    this.signingTime = DateTimes.toLocal(signingTime);
+    this.signingTimeOffset = DateTimes.toOffset(signingTime);
     return this;
   }
 
@@ -357,6 +388,7 @@ public class SignerBuilder {
             deathPlace,
             corpName,
             signingTime);
+    signer.signingTimeOffset = signingTimeOffset;
     nationality.forEach(signer::addNationality);
     identifier.forEach(signer::addIdentifier);
     function.forEach(signer::addFunction);
