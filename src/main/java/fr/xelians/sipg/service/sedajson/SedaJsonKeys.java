@@ -221,6 +221,7 @@ final class SedaJsonKeys {
   static final String TIMESTAMPING_INFORMATIONS = "TimestampingInformations";
   static final String ADDITIONAL_PROOF = "AdditionalProof";
   static final String ADDITIONAL_PROOF_INFORMATION = "AdditionalProofInformation";
+  static final String EXTENDED = "Extended";
   static final String SIGNATURE_DESCRIPTIONS = "SignatureDescriptions";
   static final String TIME_STAMP = "TimeStamp";
   static final String ADDITIONAL_TIMESTAMPING_INFORMATION = "AdditionalTimestampingInformation";

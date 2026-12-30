@@ -27,6 +27,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import fr.xelians.sipg.model.*;
+import fr.xelians.sipg.service.common.ConversionContext;
 import fr.xelians.sipg.utils.DroidUtils;
 import fr.xelians.sipg.utils.SipException;
 import fr.xelians.sipg.utils.SipUtils;
@@ -41,11 +42,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -54,6 +55,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
@@ -83,8 +85,6 @@ class SedaJsonConverter {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(SedaJsonConverter.class);
   private static final JsonNodeFactory NF = JsonNodeFactory.instance;
-  private static final DateTimeFormatter YYYYMMDD_HMS =
-      DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
 
   private final List<Callable<Void>> tasks = new ArrayList<>();
   private final AtomicInteger idCounter = new AtomicInteger();
@@ -93,15 +93,20 @@ class SedaJsonConverter {
   private final AtomicInteger pdoCounter = new AtomicInteger();
   private final DocumentBuilder documentBuilder;
   private final FileSystem zipArchive;
-  private final boolean isStrict;
+  private final ConversionContext context;
+  private final Map<ArchiveUnit, ObjectNode> unitNodes = new HashMap<>();
+  // Actions qui ont besoin des empreintes calculées par les tâches de zip
+  private final List<Runnable> digestProcessors = new ArrayList<>();
   private final boolean identifyFileFormat;
   private final boolean xmlId;
+  private final boolean writeSigningExtended;
 
   private SedaJsonConverter(FileSystem zipArchive, SedaJsonConfig config) {
     this.zipArchive = zipArchive;
-    this.isStrict = config.strict();
+    this.context = new ConversionContext(config.strict(), config.omissionListener());
     this.identifyFileFormat = config.identifyFileFormat();
     this.xmlId = config.xmlId();
+    this.writeSigningExtended = config.signingInformationExtended();
 
     try {
       documentBuilder =
@@ -147,6 +152,7 @@ class SedaJsonConverter {
     SedaJsonConverter converter = new SedaJsonConverter(zipArchive, config);
     ObjectNode manifest = converter.toManifest(archiveTransfer);
     executeAndWait(converter, config);
+    converter.digestProcessors.forEach(Runnable::run);
     return manifest;
   }
 
@@ -172,13 +178,16 @@ class SedaJsonConverter {
   private ObjectNode toManifest(ArchiveTransfer transfer) {
     if (StringUtils.isNotBlank(transfer.getSignature())
         || !transfer.getSignatureElements().isEmpty()) {
-      reject("the message level Signature");
+      reject("Signature", "the message level Signature");
     }
     if (transfer.getDate() != null) {
-      LOGGER.debug("The SEDA JSON standard does not include the message Date - ignored");
+      context.omitted("Date", "The SEDA JSON standard does not include the message Date");
     }
-    if (transfer.getCodeListVersions() != null) {
-      LOGGER.debug("The SEDA JSON standard does not include CodeListVersions - ignored");
+    // Le modèle crée toujours des CodeListVersions par défaut, qui ne sont pas une perte
+    if (transfer.getCodeListVersions() != null
+        && !transfer.getCodeListVersions().equals(new CodeListVersions())) {
+      context.omitted(
+          "CodeListVersions", "The SEDA JSON standard does not include CodeListVersions");
     }
     if (StringUtils.isBlank(transfer.getArchivalAgreement())) {
       throw new SipException("The SEDA JSON standard mandates a non blank ArchivalAgreement");
@@ -222,21 +231,33 @@ class SedaJsonConverter {
 
     root.set(ARCHIVAL_AGENCY, toAgency(transfer.getArchivalAgency()));
     ifNotNull(transfer.getTransferringAgency(), e -> root.set(TRANSFERRING_AGENCY, toAgency(e)));
+
+    context.runDeferredActions();
     return root;
   }
 
   private ObjectNode toArchiveUnit(ArchiveUnit unit) {
+    return context.inUnit(unit, () -> convertArchiveUnit(unit));
+  }
+
+  private ObjectNode convertArchiveUnit(ArchiveUnit unit) {
     if (!unit.getReferences().isEmpty()) {
-      reject("references between archive units (ArchiveUnitRefId)");
+      reject("ArchiveUnitRefId", "references between archive units (ArchiveUnitRefId)");
     }
     if (!unit.getDataObjectSystemIds().isEmpty()) {
-      reject("the deprecated DataObjectSystemId");
+      reject("DataObjectSystemId", "the deprecated DataObjectSystemId");
     }
     if (StringUtils.isNotBlank(unit.getSignatureStatus())) {
-      LOGGER.debug("The SEDA JSON standard does not include SignatureStatus - ignored");
+      context.omitted("SignatureStatus", "The SEDA JSON standard does not include SignatureStatus");
+    }
+    if (!unit.getObjectGroupLogbookEvents().isEmpty()) {
+      context.omitted(
+          "ObjectGroupLogbookEvents",
+          "The SEDA JSON standard does not include the logbook of object groups");
     }
 
     ObjectNode node = NF.objectNode();
+    unitNodes.put(unit, node);
 
     // L'XmlId, lorsqu'il est activé, est la première clé de l'unité afin d'identifier de manière
     // unique l'unité dans la totalité du manifeste (préfixe AU)
@@ -439,7 +460,8 @@ class SedaJsonConverter {
         } else {
           ObjectNode item = items.addObject();
           item.put(VALUE, custodialItem.getValue());
-          item.put(WHEN, toJsonDateTime(custodialItem.getWhen()));
+          item.put(
+              WHEN, SipUtils.toIsoDateTime(custodialItem.getWhen(), custodialItem.getOffsetWhen()));
         }
       }
     }
@@ -501,11 +523,20 @@ class SedaJsonConverter {
     }
 
     if (!unit.getSignatures().isEmpty()) {
-      ArrayNode signatures = node.putArray(SIGNATURES);
-      unit.getSignatures().forEach(signature -> signatures.add(toSignature(signature, unit)));
+      ArrayNode signatures = NF.arrayNode();
+      unit.getSignatures()
+          .forEach(signature -> ifNotNull(toSignature(signature, unit), signatures::add));
+      if (!signatures.isEmpty()) {
+        node.set(SIGNATURES, signatures);
+      }
     }
 
-    ifNotNull(unit.getSigningInformation(), e -> node.set(SIGNING_INFORMATION, toSigning(e)));
+    if (unit.getSigningInformation() != null) {
+      ObjectNode signing = toSigning(unit.getSigningInformation());
+      if (!signing.isEmpty()) {
+        node.set(SIGNING_INFORMATION, signing);
+      }
+    }
 
     setCoverage(node, unit);
     setGps(node, unit);
@@ -599,14 +630,20 @@ class SedaJsonConverter {
   private ObjectNode toSigner(Signer signer) {
     ObjectNode node = NF.objectNode();
     setAgentProperties(node, signer);
-    ifNotNull(signer.getSigningTime(), e -> node.put(SIGNING_TIME, toJsonDateTime(e)));
+    ifNotNull(
+        signer.getSigningTime(),
+        e -> node.put(SIGNING_TIME, SipUtils.toIsoDateTime(e, signer.getOffsetSigningTime())));
     return node;
   }
 
   private ObjectNode toValidator(fr.xelians.sipg.model.Validator validator) {
     ObjectNode node = NF.objectNode();
     setAgentProperties(node, validator);
-    ifNotNull(validator.getValidationTime(), e -> node.put(VALIDATION_TIME, toJsonDateTime(e)));
+    ifNotNull(
+        validator.getValidationTime(),
+        e ->
+            node.put(
+                VALIDATION_TIME, SipUtils.toIsoDateTime(e, validator.getOffsetValidationTime())));
     return node;
   }
 
@@ -642,7 +679,9 @@ class SedaJsonConverter {
         array.addObject().put(EXTERNAL_REFERENCE, ext.getReference());
       } else {
         // ArchiveUnitRef et DataObjectRef sont des références internes au paquet
-        reject("references between archive units or data objects in RelatedObjectReference");
+        reject(
+            "RelatedObjectReference",
+            "references between archive units or data objects in RelatedObjectReference");
       }
     }
     if (!array.isEmpty()) {
@@ -655,7 +694,9 @@ class SedaJsonConverter {
     ifNotBlank(event.getIdentifier(), e -> node.put(EVENT_IDENTIFIER, e));
     ifNotBlank(event.getTypeCode(), e -> node.put(EVENT_TYPE_CODE, e));
     ifNotBlank(event.getType(), e -> node.put(EVENT_TYPE, e));
-    ifNotNull(event.getDateTime(), e -> node.put(EVENT_DATE_TIME, toJsonDateTime(e)));
+    ifNotNull(
+        event.getDateTime(),
+        e -> node.put(EVENT_DATE_TIME, SipUtils.toIsoDateTime(e, event.getOffsetDateTime())));
     ifNotBlank(event.getDetail(), e -> node.put(EVENT_DETAIL, e));
     ifNotBlank(event.getOutcome(), e -> node.put(OUTCOME, e));
     ifNotBlank(event.getOutcomeDetail(), e -> node.put(OUTCOME_DETAIL, e));
@@ -665,12 +706,40 @@ class SedaJsonConverter {
   }
 
   private ObjectNode toSignature(Signature signature, ArchiveUnit unit) {
-    if (unit.getBinaryMasterDataObject() == null
-        && unit.getDisseminationDataObject() == null
-        && unit.getThumbnailDataObject() == null
-        && unit.getTextContentDataObject() == null
-        && StringUtils.isBlank(unit.getPhysicalId())) {
-      throw new SipException("The signed referenced object does not exist in this archive");
+    // Le SignedObjectId est implicite : les objets de données sont déclarés dans l'unité
+    DataObjectRef signedObject = signature.getSignedObject();
+    if (signedObject != null && signedObject.getReference() != unit) {
+      reject("Signature", "a Signature whose signed object belongs to another archive unit");
+      return null;
+    }
+
+    List<BinaryDataObject> binaries = binariesOf(unit);
+    if (binaries.isEmpty() && StringUtils.isBlank(unit.getPhysicalId())) {
+      context.unsupported(
+          "Signature", "The signed referenced object does not exist in this archive");
+      return null;
+    }
+
+    ObjectNode digest = NF.objectNode();
+    if (StringUtils.isNotBlank(signature.getDigestValue())) {
+      digest.put(ALGORITHM, signature.getDigestAlgorithm());
+      digest.put(MESSAGE_DIGEST, signature.getDigestValue());
+    } else if (binaries.size() == 1
+        || !binaries.isEmpty() && binaries.getFirst() instanceof BinaryMasterDataObject) {
+      // A défaut d'original, on ne sait quel objet est signé que si l'unité n'en contient qu'un.
+      // Son empreinte n'est calculée que par la tâche de zip
+      digestProcessors.add(
+          () -> {
+            JsonNode binary = unitNodes.get(unit).get(BINARY_DATA_OBJECTS).get(0);
+            digest.set(ALGORITHM, binary.get(MESSAGE_DIGEST).get(ALGORITHM));
+            digest.set(MESSAGE_DIGEST, binary.get(MESSAGE_DIGEST).get(VALUE));
+          });
+    } else {
+      context.unsupported(
+          "SignedObjectDigest",
+          "The Signature has no digest, and the digest of the signed object cannot be determined");
+      // La signature vaut mieux que son empreinte : le schéma n'impose que l'algorithme
+      digest.put(ALGORITHM, signature.getDigestAlgorithm());
     }
 
     ObjectNode node = NF.objectNode();
@@ -679,12 +748,7 @@ class SedaJsonConverter {
       signature.getSigners().forEach(signer -> signers.add(toSigner(signer)));
     }
     ifNotNull(signature.getValidator(), e -> node.set(VALIDATOR, toValidator(e)));
-
-    // Le SignedObjectId est implicite : les objets de données sont déclarés dans l'unité
-    ObjectNode referencedObject = node.putObject(REFERENCED_OBJECT);
-    ObjectNode digest = referencedObject.putObject(SIGNED_OBJECT_DIGEST);
-    digest.put(ALGORITHM, signature.getDigestAlgorithm());
-    ifNotBlank(signature.getDigestValue(), e -> digest.put(MESSAGE_DIGEST, e));
+    node.putObject(REFERENCED_OBJECT).set(SIGNED_OBJECT_DIGEST, digest);
     return node;
   }
 
@@ -702,6 +766,9 @@ class SedaJsonConverter {
     }
 
     setStringArray(node, SIGNED_DOCUMENT_REFERENCE_IDS, signing.getSignedDocumentReferenceIds());
+    if (!signing.getSignedDocumentReferences().isEmpty()) {
+      setSignedDocumentReferences(node, signing.getSignedDocumentReferences());
+    }
 
     if (!signing.getSignatureDescriptions().isEmpty()) {
       ArrayNode descriptions = node.putArray(SIGNATURE_DESCRIPTIONS);
@@ -717,7 +784,10 @@ class SedaJsonConverter {
       ArrayNode timestamps = node.putArray(TIMESTAMPING_INFORMATIONS);
       for (TimestampingInformation timestamping : signing.getTimestampingInformations()) {
         ObjectNode item = timestamps.addObject();
-        ifNotNull(timestamping.getTimeStamp(), e -> item.put(TIME_STAMP, toJsonDateTime(e)));
+        ifNotNull(
+            timestamping.getTimeStamp(),
+            e ->
+                item.put(TIME_STAMP, SipUtils.toIsoDateTime(e, timestamping.getOffsetTimeStamp())));
         ifNotBlank(
             timestamping.getAdditionalTimestampingInformation(),
             e -> item.put(ADDITIONAL_TIMESTAMPING_INFORMATION, e));
@@ -731,7 +801,41 @@ class SedaJsonConverter {
       ObjectNode item = proofs.addObject();
       setStringArray(item, ADDITIONAL_PROOF_INFORMATION, signing.getAdditionalProofInformation());
     }
+
+    if (!signing.getExtendedElements().isEmpty()) {
+      if (writeSigningExtended) {
+        ObjectNode extended = node.putObject(EXTENDED);
+        signing.getExtendedElements().forEach(e -> appendElement(extended, e));
+      } else {
+        context.unsupported(
+            "Extended",
+            "The SEDA JSON standard does not support SigningInformation.Extended. Enable the"
+                + " signingInformationExtended option if the recipient accepts it.");
+      }
+    }
     return node;
+  }
+
+  // Seul l'XmlId permet de désigner une autre unité dans un manifeste SEDA JSON. Il n'est connu
+  // qu'une fois toutes les unités converties
+  private void setSignedDocumentReferences(ObjectNode node, List<ArchiveUnitRef> references) {
+    if (!xmlId) {
+      reject("SignedDocumentReferenceId", "references between archive units without XmlId");
+      return;
+    }
+
+    ArrayNode ids = node.withArray(SIGNED_DOCUMENT_REFERENCE_IDS);
+    context.defer(
+        () -> {
+          for (ArchiveUnitRef ref : references) {
+            ObjectNode reference = unitNodes.get(ref.getReference());
+            if (reference == null) {
+              throw new SipException(
+                  "The archive unit of the signed document does not exist in the sip");
+            }
+            ids.add(reference.get(XML_ID));
+          }
+        });
   }
 
   private void setCoverage(ObjectNode node, ArchiveUnit unit) {
@@ -780,7 +884,7 @@ class SedaJsonConverter {
     ifNotBlank(
         agency.getName(), e -> node.putObject(ORGANIZATION_DESCRIPTIVE_METADATA).put(NAME, e));
     if (!agency.getElements().isEmpty()) {
-      reject("extended elements in agencies");
+      reject("OrganizationDescriptiveMetadata", "extended elements in agencies");
     }
     return node;
   }
@@ -811,6 +915,7 @@ class SedaJsonConverter {
     for (Element child : children) {
       if (attributes.containsKey(child.getName())) {
         reject(
+            child.getName(),
             String.format(
                 "the extended element '%s' with both an attribute and a child named '%s'",
                 element.getName(), child.getName()));
@@ -861,6 +966,7 @@ class SedaJsonConverter {
     for (org.w3c.dom.Element child : children) {
       if (attributeMap.containsKey(child.getTagName())) {
         reject(
+            child.getTagName(),
             String.format(
                 "the extended element '%s' with both an attribute and a child named '%s'",
                 element.getTagName(), child.getTagName()));
@@ -884,18 +990,23 @@ class SedaJsonConverter {
 
   private ArrayNode toBinaryDataObjects(ArchiveUnit unit) {
     ArrayNode array = NF.arrayNode();
-    addBinaryDataObject(array, unit.getBinaryMasterDataObject());
-    addBinaryDataObject(array, unit.getDisseminationDataObject());
-    addBinaryDataObject(array, unit.getThumbnailDataObject());
-    addBinaryDataObject(array, unit.getTextContentDataObject());
+    binariesOf(unit).forEach(bdo -> addBinaryDataObject(array, unit, bdo));
     return array;
   }
 
-  private void addBinaryDataObject(ArrayNode array, BinaryDataObject bdo) {
-    if (bdo == null) {
-      return;
-    }
+  // Les objets binaires écrits, dans l'ordre d'écriture : l'original est toujours le premier
+  private static List<BinaryDataObject> binariesOf(ArchiveUnit unit) {
+    return Stream.of(
+            unit.getBinaryMasterDataObject(),
+            unit.getDisseminationDataObject(),
+            unit.getThumbnailDataObject(),
+            unit.getTextContentDataObject())
+        .filter(Objects::nonNull)
+        .filter(bdo -> bdo.getBinaryPath() != null || bdo.getBinaryPathSupplier() != null)
+        .toList();
+  }
 
+  private void addBinaryDataObject(ArrayNode array, ArchiveUnit unit, BinaryDataObject bdo) {
     // Un path fourni par un supplier est demandé par la tâche de zip et non ici : un supplier crée
     // en général le fichier qu'il retourne, et tous les fichiers existeraient sinon avant que le
     // premier soit zippé. Le nom du fichier n'étant connu qu'alors, la tâche complète l'URI et, à
@@ -903,9 +1014,6 @@ class SedaJsonConverter {
     Path binaryPath = bdo.getBinaryPath();
     Supplier<Path> pathSupplier =
         binaryPath == null ? bdo.getBinaryPathSupplier() : () -> binaryPath;
-    if (pathSupplier == null) {
-      return;
-    }
     boolean removePath = binaryPath == null;
 
     ObjectNode node = array.addObject();
@@ -946,29 +1054,27 @@ class SedaJsonConverter {
       ifNotBlank(fileInfo.getCreatingOsVersion(), e -> info.put(CREATING_OS_VERSION, e));
       ifNotNull(
           fileInfo.getDateCreatedByApplication(),
-          e -> info.put(DATE_CREATED_BY_APPLICATION, toJsonDateTime(e)));
-      ifNotNull(fileInfo.getLastModified(), e -> info.put(LAST_MODIFIED, toJsonDateTime(e)));
+          e ->
+              info.put(
+                  DATE_CREATED_BY_APPLICATION,
+                  SipUtils.toIsoDateTime(e, fileInfo.getOffsetDateCreatedByApplication())));
+      ifNotNull(
+          fileInfo.getLastModified(),
+          e ->
+              info.put(LAST_MODIFIED, SipUtils.toIsoDateTime(e, fileInfo.getOffsetLastModified())));
     }
 
     tasks.add(
         new JsonZipTask(
-            pathSupplier, idCounter.incrementAndGet(), removePath, identifyFileFormat, node));
+            unit, pathSupplier, idCounter.incrementAndGet(), removePath, identifyFileFormat, node));
   }
 
-  private void reject(String what) {
-    String msg = "The SEDA JSON standard does not support " + what;
-    if (isStrict) {
-      throw new SipException(msg);
-    }
-    LOGGER.warn("{} - ignored", msg);
+  private void reject(String element, String what) {
+    context.unsupported(element, "The SEDA JSON standard does not support " + what);
   }
 
   private static String toJsonDate(LocalDate date) {
     return date.toString();
-  }
-
-  private static String toJsonDateTime(LocalDateTime dateTime) {
-    return dateTime.format(YYYYMMDD_HMS);
   }
 
   // Convertit un nom d'énumération (ex. SIGNED_DOCUMENT) en token XML SEDA (ex. SignedDocument)
@@ -982,6 +1088,7 @@ class SedaJsonConverter {
 
   private class JsonZipTask implements Callable<Void> {
 
+    private final ArchiveUnit unit;
     private final Supplier<Path> pathSupplier;
     private final int binaryId;
     private final boolean removePath;
@@ -989,11 +1096,13 @@ class SedaJsonConverter {
     private final ObjectNode node;
 
     JsonZipTask(
+        ArchiveUnit unit,
         Supplier<Path> pathSupplier,
         int binaryId,
         boolean removePath,
         boolean identifyFileFormat,
         ObjectNode node) {
+      this.unit = unit;
       this.pathSupplier = pathSupplier;
       this.binaryId = binaryId;
       this.removePath = removePath;
@@ -1057,7 +1166,7 @@ class SedaJsonConverter {
         } catch (IOException ioex) {
           // Ignore
         }
-        throw new SipException("Fail to complete ZipTask for " + binaryPath, ex);
+        throw ConversionContext.failure("Fail to complete ZipTask for " + binaryPath, ex, unit);
       }
 
       // Void

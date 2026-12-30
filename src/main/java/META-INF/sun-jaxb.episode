@@ -2,10 +2,10 @@
 <bindings version="3.0" xmlns="https://jakarta.ee/xml/ns/jaxb">
   <!--
 
-Ce fichier a été généré par Eclipse Implementation of JAXB, v4.0.8 
+Ce fichier a été généré par Eclipse Implementation of JAXB, v4.0.9 
 Voir https://eclipse-ee4j.github.io/jaxb-ri 
 Toute modification apportée à ce fichier sera perdue lors de la recompilation du schéma source.
-Généré le : 2026.05.12 à 12:09:36 PM CEST
+Généré le : 2026.12.30 à 08:22:08 AM CET
   -->
   <bindings scd="x-schema::tns" if-exists="true" auto-acknowledge="true" xmlns:tns="fr:gouv:culture:archivesdefrance:seda:v2.2">
     <schemaBindings map="false">
@@ -100,6 +100,21 @@ Généré le : 2026.05.12 à 12:09:36 PM CEST
     </bindings>
     <bindings scd="~tns:ReferencedObjectType" if-exists="true" auto-acknowledge="true">
       <class ref="fr.gouv.culture.archivesdefrance.seda.v22.ReferencedObjectType"/>
+    </bindings>
+    <bindings scd="~tns:SigningInformationType" if-exists="true" auto-acknowledge="true">
+      <class ref="fr.gouv.culture.archivesdefrance.seda.v22.SigningInformationType"/>
+    </bindings>
+    <bindings scd="~tns:ExtendedType" if-exists="true" auto-acknowledge="true">
+      <class ref="fr.gouv.culture.archivesdefrance.seda.v22.ExtendedType"/>
+    </bindings>
+    <bindings scd="~tns:SignatureDescriptionType" if-exists="true" auto-acknowledge="true">
+      <class ref="fr.gouv.culture.archivesdefrance.seda.v22.SignatureDescriptionType"/>
+    </bindings>
+    <bindings scd="~tns:TimestampingInformationType" if-exists="true" auto-acknowledge="true">
+      <class ref="fr.gouv.culture.archivesdefrance.seda.v22.TimestampingInformationType"/>
+    </bindings>
+    <bindings scd="~tns:AdditionalProofType" if-exists="true" auto-acknowledge="true">
+      <class ref="fr.gouv.culture.archivesdefrance.seda.v22.AdditionalProofType"/>
     </bindings>
     <bindings scd="~tns:AgentType" if-exists="true" auto-acknowledge="true">
       <class ref="fr.gouv.culture.archivesdefrance.seda.v22.AgentType"/>
@@ -298,6 +313,12 @@ Généré le : 2026.05.12 à 12:09:36 PM CEST
     </bindings>
     <bindings scd="~tns:CodeKeywordType" if-exists="true" auto-acknowledge="true">
       <typesafeEnumClass ref="fr.gouv.culture.archivesdefrance.seda.v22.CodeKeywordType"/>
+    </bindings>
+    <bindings scd="~tns:SigningRoleType" if-exists="true" auto-acknowledge="true">
+      <typesafeEnumClass ref="fr.gouv.culture.archivesdefrance.seda.v22.SigningRoleType"/>
+    </bindings>
+    <bindings scd="~tns:DetachedSigningRoleType" if-exists="true" auto-acknowledge="true">
+      <typesafeEnumClass ref="fr.gouv.culture.archivesdefrance.seda.v22.DetachedSigningRoleType"/>
     </bindings>
     <bindings scd="~tns:MeasurementWeightUnitsType" if-exists="true" auto-acknowledge="true">
       <typesafeEnumClass ref="fr.gouv.culture.archivesdefrance.seda.v22.MeasurementWeightUnitsType"/>

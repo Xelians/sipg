@@ -18,8 +18,14 @@
  */
 package fr.xelians.sipg.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.Temporal;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -43,6 +49,7 @@ public class ValidatorBuilder {
   private Place deathPlace;
   private String corpName;
   private LocalDateTime validationTime;
+  private ZoneOffset validationTimeOffset;
 
   private List<String> nationality = new ArrayList<>();
   private List<String> identifier = new ArrayList<>();
@@ -179,8 +186,32 @@ public class ValidatorBuilder {
    * @param validationTime la date et l'heure
    * @return le builder
    */
+  @JsonIgnore
   public ValidatorBuilder withValidationTime(LocalDateTime validationTime) {
     this.validationTime = validationTime;
+    this.validationTimeOffset = null;
+    return this;
+  }
+
+  /**
+   * Spécifie la date et heure de validation, avec son décalage horaire.
+   *
+   * @param validationTime la date et heure de validation
+   * @return le builder
+   */
+  @JsonIgnore
+  public ValidatorBuilder withOffsetValidationTime(OffsetDateTime validationTime) {
+    this.validationTime = DateTimes.toLocal(validationTime);
+    this.validationTimeOffset = DateTimes.toOffset(validationTime);
+    return this;
+  }
+
+  // Forme json : la date et son décalage horaire forment une seule propriété
+  @JsonProperty("validationTime")
+  @JsonDeserialize(using = DateTimes.Deserializer.class)
+  ValidatorBuilder validationTimeFromJson(Temporal validationTime) {
+    this.validationTime = DateTimes.toLocal(validationTime);
+    this.validationTimeOffset = DateTimes.toOffset(validationTime);
     return this;
   }
 
@@ -357,6 +388,7 @@ public class ValidatorBuilder {
             deathPlace,
             corpName,
             validationTime);
+    validator.validationTimeOffset = validationTimeOffset;
 
     nationality.forEach(validator::addNationality);
     identifier.forEach(validator::addIdentifier);

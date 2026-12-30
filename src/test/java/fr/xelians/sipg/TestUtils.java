@@ -156,10 +156,10 @@ public class TestUtils {
    * @return the cleaned and standardized XML manifest string
    */
   public static String cleanManifest(String xml) {
-    return xml.replaceAll("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}", "TIMESTAMP")
+    return xml.replaceAll("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?", "TIMESTAMP")
         .replaceAll(
-            "<MessageDigest algorithm=\"SHA-512\">\\s*[a-f0-9]{128}\\s*</MessageDigest>",
-            "<MessageDigest algorithm=\"SHA-512\">HASH</MessageDigest>")
+            "<(MessageDigest|SignedObjectDigest) algorithm=\"SHA-512\">\\s*[a-f0-9]{128}\\s*</\\1>",
+            "<$1 algorithm=\"SHA-512\">HASH</$1>")
         .replaceAll(
             "<Uri>Content/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}_",
             "<Uri>Content/UUID_")
@@ -195,7 +195,20 @@ public class TestUtils {
    * @throws IOException if an I/O error occurs while reading the InputStream
    */
   public static String readAsString(final InputStream inputStream) throws IOException {
-    return cleanManifest(new String(inputStream.readAllBytes(), StandardCharsets.UTF_8));
+    return cleanManifest(readRaw(inputStream));
+  }
+
+  /**
+   * Reads and closes the given InputStream, without cleaning its content.
+   *
+   * @param inputStream the InputStream to read the UTF-8 content from
+   * @return the content of the InputStream
+   * @throws IOException if an I/O error occurs while reading the InputStream
+   */
+  public static String readRaw(final InputStream inputStream) throws IOException {
+    try (inputStream) {
+      return new String(inputStream.readAllBytes(), StandardCharsets.UTF_8);
+    }
   }
 
   private static final Pattern BINARY_DATA_OBJECT =

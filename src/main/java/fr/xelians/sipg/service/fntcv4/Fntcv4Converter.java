@@ -33,7 +33,6 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.*;
@@ -185,8 +184,7 @@ class Fntcv4Converter {
             RandomStringUtils.secure().nextAlphabetic(32).toLowerCase());
     att.setMessageIdentifier(toIdentifierType(mi));
 
-    LocalDateTime gcd = SipUtils.getIfNull(transfer.getDate(), LocalDateTime.now());
-    att.setDate(SipUtils.toXmlDateTime(gcd));
+    att.setDate(SipUtils.toXmlDateTimeOrNow(transfer.getDate(), transfer.getOffsetDate()));
 
     CodeListVersions clv =
         SipUtils.getIfNull(transfer.getCodeListVersions(), new CodeListVersions());
@@ -553,7 +551,9 @@ class Fntcv4Converter {
   private EventType toEventType(Event event) {
     EventType et = fntcv4Factory.createEventType();
     ifNotNull(event.getIdentifier(), e -> et.setEventIdentifier(toTextType(e)));
-    ifNotNull(event.getDateTime(), e -> et.setEventDateTime(SipUtils.toXmlDateTime(e)));
+    ifNotNull(
+        event.getDateTime(),
+        e -> et.setEventDateTime(SipUtils.toXmlDateTime(e, event.getOffsetDateTime())));
     ifNotNull(event.getDetail(), e -> et.setEventDetail(toTextType(e)));
     ifNotNull(event.getDetailData(), e -> et.setEventDetailData(toTextType(e)));
     ifNotNull(event.getOutcome(), e -> et.setOutcome(toTextType(e)));
@@ -638,7 +638,8 @@ class Fntcv4Converter {
         .forEach(
             e -> {
               Element chit = new Element("CustodialHistoryItem", e.getValue());
-              chit.addAttribute("when", SipUtils.toXmlDateTime(e.getWhen()).toString());
+              chit.addAttribute(
+                  "when", SipUtils.toXmlDateTime(e.getWhen(), e.getOffsetWhen()).toString());
               cht.addElement(chit);
             });
     return cht;

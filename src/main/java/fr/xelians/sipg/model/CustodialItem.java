@@ -19,9 +19,14 @@
 package fr.xelians.sipg.model;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import fr.xelians.sipg.utils.SipUtils;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.Temporal;
 import java.util.Objects;
 import org.apache.commons.lang3.Validate;
 
@@ -41,13 +46,16 @@ public class CustodialItem {
   /** La date de l'évènement. */
   protected final LocalDateTime when;
 
+  /** Le décalage horaire de la date du changement, ou null s'il n'est pas connu. */
+  protected final ZoneOffset whenOffset;
+
   /**
    * Instancie la classe avec l'évènement spécifié.
    *
    * @param value l'évènement
    */
   public CustodialItem(String value) {
-    this(value, null);
+    this(value, null, null);
   }
 
   /**
@@ -56,12 +64,34 @@ public class CustodialItem {
    * @param value l'évènement
    * @param when la date
    */
-  @JsonCreator
-  public CustodialItem(
-      @JsonProperty("value") String value, @JsonProperty("when") LocalDateTime when) {
+  public CustodialItem(String value, LocalDateTime when) {
+    this(value, when, null);
+  }
+
+  /**
+   * Crée un changement dont la date comporte un décalage horaire.
+   *
+   * @param value l'intitulé du changement
+   * @param when la date du changement
+   * @return le changement
+   */
+  public static CustodialItem ofOffset(String value, OffsetDateTime when) {
+    return new CustodialItem(value, DateTimes.toLocal(when), DateTimes.toOffset(when));
+  }
+
+  private CustodialItem(String value, LocalDateTime when, ZoneOffset whenOffset) {
     Validate.notNull(value, SipUtils.NOT_NULL, "value");
+
     this.value = value;
     this.when = when;
+    this.whenOffset = whenOffset;
+  }
+
+  @JsonCreator
+  static CustodialItem fromJson(
+      @JsonProperty("value") String value,
+      @JsonProperty("when") @JsonDeserialize(using = DateTimes.Deserializer.class) Temporal when) {
+    return new CustodialItem(value, DateTimes.toLocal(when), DateTimes.toOffset(when));
   }
 
   /**
@@ -78,8 +108,26 @@ public class CustodialItem {
    *
    * @return la date
    */
+  @JsonIgnore
   public LocalDateTime getWhen() {
     return when;
+  }
+
+  /**
+   * Indique la date du changement, avec son décalage horaire.
+   *
+   * @return la date, ou null si la date ou son décalage horaire n'est pas connu
+   * @see #getWhen()
+   */
+  @JsonIgnore
+  public OffsetDateTime getOffsetWhen() {
+    return DateTimes.toOffsetDateTime(when, whenOffset);
+  }
+
+  // Forme json : la date et son décalage horaire forment une seule propriété
+  @JsonProperty("when")
+  Temporal whenToJson() {
+    return DateTimes.join(when, whenOffset);
   }
 
   /**
@@ -92,6 +140,7 @@ public class CustodialItem {
     int hash = 7;
     hash = 79 * hash + Objects.hashCode(this.value);
     hash = 79 * hash + Objects.hashCode(this.when);
+    hash = 79 * hash + Objects.hashCode(this.whenOffset);
     return hash;
   }
 
@@ -116,7 +165,8 @@ public class CustodialItem {
     if (!Objects.equals(this.value, other.value)) {
       return false;
     }
-    return Objects.equals(this.when, other.when);
+    return Objects.equals(this.when, other.when)
+        && Objects.equals(this.whenOffset, other.whenOffset);
   }
 
   /**
@@ -126,6 +176,6 @@ public class CustodialItem {
    */
   @Override
   public String toString() {
-    return "CustodialItem{" + "value=" + value + ", when=" + when + '}';
+    return "CustodialItem{" + "value=" + value + ", when=" + DateTimes.join(when, whenOffset) + '}';
   }
 }

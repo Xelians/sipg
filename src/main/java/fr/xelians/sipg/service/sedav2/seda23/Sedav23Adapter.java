@@ -61,6 +61,7 @@ import fr.gouv.culture.archivesdefrance.seda.v23.ArchiveDeliveryRequestReplyType
 import fr.gouv.culture.archivesdefrance.seda.v23.ArchiveTransferType;
 import fr.xelians.sipg.model.ArchiveDeliveryRequestReply;
 import fr.xelians.sipg.model.ArchiveTransfer;
+import fr.xelians.sipg.service.common.ConversionContext;
 import fr.xelians.sipg.service.sedav2.*;
 import fr.xelians.sipg.utils.ByteArrayInOutStream;
 import fr.xelians.sipg.utils.SipException;
@@ -130,16 +131,24 @@ public class Sedav23Adapter implements SedaAdapter {
 
   private Sedav23Adapter() {}
 
+  private static ConversionContext newContext(SedaConfig config) {
+    return new ConversionContext(config.strict(), config.omissionListener());
+  }
+
   @Override
   public void write(
       ArchiveTransfer transfer, Validator validator, Path zipPath, SedaConfig config) {
 
+    ConversionContext context = newContext(config);
+    SedaUnitLocator locator = new SedaUnitLocator(context, LOGGER.isDebugEnabled());
     try (FileSystem zipArchive = SipUtils.newZipFileSystem(zipPath, config.useMemory())) {
       ArchiveTransferType transferType =
-          Sedav23Converter.convertToArchiveTransferType(transfer, zipArchive, config);
-      doWrite(validator, config, zipArchive, transferType);
+          Sedav23Converter.convertToArchiveTransferType(
+              transfer, zipArchive, config, context, new SedaRequirements(config.validate()));
+      doWrite(validator, config, zipArchive, transferType, locator);
     } catch (IOException | JAXBException | SAXException | ExecutionException ex) {
-      throw new SipException("Failed to write archive to " + zipPath, ex);
+      throw ConversionContext.failure(
+          "Failed to write archive to " + zipPath, ex, locator.getArchiveUnit());
     } catch (InterruptedException ex) {
       Thread.currentThread().interrupt();
       throw new SipException("Failed to write archive to " + zipPath, ex);
@@ -153,13 +162,20 @@ public class Sedav23Adapter implements SedaAdapter {
       Path zipPath,
       SedaConfig config) {
 
+    ConversionContext context = newContext(config);
+    SedaUnitLocator locator = new SedaUnitLocator(context, LOGGER.isDebugEnabled());
     try (FileSystem zipArchive = SipUtils.newZipFileSystem(zipPath, config.useMemory())) {
       ArchiveDeliveryRequestReplyType deliveryRequestReplyType =
           Sedav23Converter.convertToArchiveDeliveryRequestReplyType(
-              deliveryRequestReply, zipArchive, config);
-      doWrite(validator, config, zipArchive, deliveryRequestReplyType);
+              deliveryRequestReply,
+              zipArchive,
+              config,
+              context,
+              new SedaRequirements(config.validate()));
+      doWrite(validator, config, zipArchive, deliveryRequestReplyType, locator);
     } catch (IOException | JAXBException | SAXException | ExecutionException ex) {
-      throw new SipException("Failed to write archive to " + zipPath, ex);
+      throw ConversionContext.failure(
+          "Failed to write archive to " + zipPath, ex, locator.getArchiveUnit());
     } catch (InterruptedException ex) {
       Thread.currentThread().interrupt();
       throw new SipException("Failed to write archive to " + zipPath, ex);
@@ -167,24 +183,28 @@ public class Sedav23Adapter implements SedaAdapter {
   }
 
   private static void doWrite(
-      Validator validator, SedaConfig config, FileSystem zipArchive, Object content)
+      Validator validator,
+      SedaConfig config,
+      FileSystem zipArchive,
+      Object content,
+      SedaUnitLocator locator)
       throws IOException, SAXException, JAXBException {
     final Path zipEntryPath = zipArchive.getPath("manifest.xml");
     try (OutputStream os = Files.newOutputStream(zipEntryPath)) {
 
       // Set External Validator
       if (validator != null) {
-        validator.validate(new JAXBSource(sedaContext, content));
+        validator.validate(newSource(content, locator));
       }
 
       Marshaller sedaMarshaller = sedaContext.createMarshaller();
       sedaMarshaller.setSchema(config.validate() ? sedaSchema : null);
       sedaMarshaller.setProperty("org.glassfish.jaxb.namespacePrefixMapper", namespaceMapper);
       sedaMarshaller.setProperty(Marshaller.JAXB_FORMATTED_OUTPUT, false);
+      sedaMarshaller.setListener(locator);
 
       if (LOGGER.isDebugEnabled()) {
         sedaMarshaller.setEventHandler(new SedaEventHandler());
-        sedaMarshaller.setListener(new SedaListener());
       }
 
       // Marshall & prettyPrint
@@ -200,11 +220,23 @@ public class Sedav23Adapter implements SedaAdapter {
     }
   }
 
+  private static JAXBSource newSource(Object content, SedaUnitLocator locator)
+      throws JAXBException {
+    Marshaller marshaller = sedaContext.createMarshaller();
+    marshaller.setListener(locator);
+    return new JAXBSource(marshaller, content);
+  }
+
   @Override
   public void validate(ArchiveTransfer archive, Validator validator, SedaConfig config) {
+    ConversionContext context = newContext(config);
+    SedaUnitLocator locator = new SedaUnitLocator(context, LOGGER.isDebugEnabled());
+
     try {
-      ArchiveTransferType att = Sedav23Converter.convertToArchiveTransferType(archive, config);
-      JAXBSource source = new JAXBSource(sedaContext, att);
+      ArchiveTransferType att =
+          Sedav23Converter.convertToArchiveTransferType(
+              archive, null, config, context, new SedaRequirements(true));
+      JAXBSource source = newSource(att, locator);
 
       Validator sedaValidator = XmlSecurity.harden(sedaSchema.newValidator());
       sedaValidator.validate(source);
@@ -213,7 +245,7 @@ public class Sedav23Adapter implements SedaAdapter {
         validator.validate(source);
       }
     } catch (SAXException | IOException | ExecutionException | JAXBException ex) {
-      throw new SipException("Unable to validate archive", ex);
+      throw ConversionContext.failure("Unable to validate archive", ex, locator.getArchiveUnit());
     } catch (InterruptedException ex) {
       Thread.currentThread().interrupt();
       throw new SipException("Unable to validate archive", ex);
@@ -234,7 +266,8 @@ public class Sedav23Adapter implements SedaAdapter {
   public InputStream marshal(ArchiveTransfer archiveTransfer, SedaConfig config) {
     try {
       final var archiveTransferType =
-          Sedav23Converter.convertToArchiveTransferType(archiveTransfer, config);
+          Sedav23Converter.convertToArchiveTransferType(
+              archiveTransfer, null, config, newContext(config), new SedaRequirements(false));
       final Marshaller marshaller = sedaContext.createMarshaller();
       marshaller.setProperty("org.glassfish.jaxb.namespacePrefixMapper", namespaceMapper);
       final ByteArrayInOutStream outputStream = new ByteArrayInOutStream();
@@ -243,7 +276,7 @@ public class Sedav23Adapter implements SedaAdapter {
       return outputStream.getInputStream();
 
     } catch (ExecutionException | JAXBException exception) {
-      throw new SipException("Unable to marshal ArchiveTransfer", exception);
+      throw ConversionContext.failure("Unable to marshal ArchiveTransfer", exception, null);
     } catch (InterruptedException exception) {
       Thread.currentThread().interrupt();
       throw new SipException("Unable to marshal ArchiveTransfer", exception);

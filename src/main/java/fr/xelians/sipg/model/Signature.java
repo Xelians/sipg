@@ -40,11 +40,14 @@ public class Signature {
   /** La validateur de la signature. */
   protected Validator validator;
 
-  /** L'algorithme utilisé par la signature. */
+  /** L'algorithme du condensat de l'objet signé. */
   protected String digestAlgorithm = "SHA-512";
 
-  /** La condensat de la signature. */
+  /** Le condensat de l'objet signé. */
   protected String digestValue;
+
+  /** La référence à l'objet signé, ou null si l'objet signé est celui de l'unité d'archive. */
+  protected DataObjectRef signedObject;
 
   /** Instancie la classe. */
   public Signature() {
@@ -100,7 +103,7 @@ public class Signature {
   }
 
   /**
-   * Indique l'algorithme utilisé par la signature.
+   * Indique l'algorithme du condensat de l'objet signé.
    *
    * @return l 'algorithm
    */
@@ -109,7 +112,8 @@ public class Signature {
   }
 
   /**
-   * Indique l'algorithme utilisé par la signature.
+   * Spécifie l'algorithme du condensat de l'objet signé. SHA-512 par défaut. L'algorithme n'est
+   * pris en compte que si le condensat est également spécifié.
    *
    * @param digestAlgorithm l'algorithme
    */
@@ -118,7 +122,7 @@ public class Signature {
   }
 
   /**
-   * Indique le condensat de la signature.
+   * Indique le condensat de l'objet signé.
    *
    * @return le condensat
    */
@@ -127,11 +131,34 @@ public class Signature {
   }
 
   /**
-   * Spécifie le condensat de la signature.
+   * Spécifie le condensat de l'objet signé. A défaut, l'algorithme et le condensat écrits dans
+   * l'archive sont ceux que SipG calcule pour l'objet signé.
    *
    * @param digestValue le condensat
    */
   public void setDigestValue(String digestValue) {
     this.digestValue = digestValue;
+  }
+
+  /**
+   * Indique la référence à l'objet signé.
+   *
+   * @return la référence à l'objet signé, ou null si l'objet signé est celui de l'unité d'archive
+   *     qui porte la signature
+   */
+  public DataObjectRef getSignedObject() {
+    return signedObject;
+  }
+
+  /**
+   * Spécifie la référence à l'objet signé, lorsque cet objet est porté par une autre unité
+   * d'archive que celle qui porte la signature. Le standard SEDA impose que l'objet signé fasse
+   * partie de l'archive.
+   *
+   * @param signedObject la référence à l'objet signé, ou null si l'objet signé est celui de l'unité
+   *     d'archive qui porte la signature
+   */
+  public void setSignedObject(DataObjectRef signedObject) {
+    this.signedObject = signedObject;
   }
 }

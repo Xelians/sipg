@@ -18,9 +18,14 @@
  */
 package fr.xelians.sipg.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.Temporal;
 import java.util.Objects;
 
 /**
@@ -36,6 +41,9 @@ public class Validator extends Agent {
 
   /** Date et heure de validation de la signature. */
   protected LocalDateTime validationTime;
+
+  /** Décalage horaire de la date et heure de validation, ou null s'il n'est pas connu. */
+  protected ZoneOffset validationTimeOffset;
 
   /** Instancie la classe. */
   public Validator() {
@@ -110,6 +118,7 @@ public class Validator extends Agent {
    *
    * @return la date et heure de validation
    */
+  @JsonIgnore
   public LocalDateTime getValidationTime() {
     return validationTime;
   }
@@ -119,8 +128,38 @@ public class Validator extends Agent {
    *
    * @param validationTime la date et heure de validation
    */
+  @JsonIgnore
   public void setValidationTime(LocalDateTime validationTime) {
     this.validationTime = validationTime;
+    this.validationTimeOffset = null;
+  }
+
+  /**
+   * Spécifie la date et heure de validation, avec son décalage horaire.
+   *
+   * @param validationTime la date et heure de validation
+   */
+  @JsonIgnore
+  public void setOffsetValidationTime(OffsetDateTime validationTime) {
+    this.validationTime = DateTimes.toLocal(validationTime);
+    this.validationTimeOffset = DateTimes.toOffset(validationTime);
+  }
+
+  /**
+   * Indique la date et heure de validation, avec son décalage horaire.
+   *
+   * @return la date, ou null si la date ou son décalage horaire n'est pas connu
+   * @see #getValidationTime()
+   */
+  @JsonIgnore
+  public OffsetDateTime getOffsetValidationTime() {
+    return DateTimes.toOffsetDateTime(validationTime, validationTimeOffset);
+  }
+
+  // Forme json : la date et son décalage horaire forment une seule propriété
+  @JsonProperty("validationTime")
+  Temporal validationTimeToJson() {
+    return DateTimes.join(validationTime, validationTimeOffset);
   }
 
   @Override
@@ -135,11 +174,12 @@ public class Validator extends Agent {
       return false;
     }
     Validator validator = (Validator) o;
-    return Objects.equals(validationTime, validator.validationTime);
+    return Objects.equals(validationTime, validator.validationTime)
+        && Objects.equals(validationTimeOffset, validator.validationTimeOffset);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(super.hashCode(), validationTime);
+    return Objects.hash(super.hashCode(), validationTime, validationTimeOffset);
   }
 }

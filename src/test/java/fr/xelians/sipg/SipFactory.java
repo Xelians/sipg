@@ -246,12 +246,23 @@ public class SipFactory {
     unit.addTitle("My_Title");
     unit.addTag("This-is_a*tag");
 
+    return createSip(unit);
+  }
+
+  /**
+   * Create a sip with only the mandatory metadata.
+   *
+   * @param units the root archive units
+   * @return the archive transfer
+   */
+  public static ArchiveTransfer createSip(ArchiveUnit... units) {
     ArchiveTransfer archiveTransfer = new ArchiveTransfer();
     archiveTransfer.setArchivalAgreement("My Archival Agreement");
     archiveTransfer.setArchivalAgency("AG001", "");
     archiveTransfer.setTransferringAgency("AG002", "");
-    archiveTransfer.addArchiveUnit(unit);
-
+    for (ArchiveUnit unit : units) {
+      archiveTransfer.addArchiveUnit(unit);
+    }
     return archiveTransfer;
   }
 

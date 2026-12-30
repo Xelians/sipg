@@ -508,7 +508,7 @@
                             </Validator>
                             <ReferencedObject>
                                 <SignedObjectId>ID12</SignedObjectId>
-                                <SignedObjectDigest algorithm="SHA-512"/>
+                                <SignedObjectDigest algorithm="SHA-512">HASH</SignedObjectDigest>
                             </ReferencedObject>
                         </Signature>
                     </Content>

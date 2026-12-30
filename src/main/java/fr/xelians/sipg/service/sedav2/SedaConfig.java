@@ -37,6 +37,8 @@
  */
 package fr.xelians.sipg.service.sedav2;
 
+import fr.xelians.sipg.service.common.OmissionListener;
+
 /**
  * La classe Sedav2Config représente la configuration utilisée lors de la conversion d'une archive
  * au format SEDA v2.1. Les valeurs par défaut sont définies dans la classe Sedav2ConfigBuilder.
@@ -50,6 +52,10 @@ package fr.xelians.sipg.service.sedav2;
  * @param checkSize spécifie si la validation la taille des objets binaires
  * @param checkDigest spécifie si la validation vérifie l'empreinte des objets binaires
  * @param useMemory spécifie si la génération du sip utilise la mémoire ou le disque
+ * @param identifyFileFormat spécifie si le format de fichier des objets binaires est identifié
+ * @param seda22SigningInformation spécifie si l'élément SigningInformation, toléré par le schéma
+ *     SEDA v2.2 de Vitam, est écrit en SEDA v2.2
+ * @param omissionListener spécifie l'écouteur des éléments omis, ou null
  * @author Emmanuel Deviller
  * @see SedaConfigBuilder
  */
@@ -63,8 +69,51 @@ public record SedaConfig(
     boolean checkSize,
     boolean checkDigest,
     boolean useMemory,
-    boolean identifyFileFormat) {
+    boolean identifyFileFormat,
+    boolean seda22SigningInformation,
+    OmissionListener omissionListener) {
 
   /** The constant DEFAULT. */
   public static final SedaConfig DEFAULT = SedaConfigBuilder.builder().build();
+
+  /**
+   * Instancie une configuration sans écouteur des éléments omis, ni élément SigningInformation en
+   * SEDA v2.2.
+   *
+   * @param validate voir SedaConfig
+   * @param format voir SedaConfig
+   * @param indent voir SedaConfig
+   * @param thread voir SedaConfig
+   * @param strict voir SedaConfig
+   * @param checkBinary voir SedaConfig
+   * @param checkSize voir SedaConfig
+   * @param checkDigest voir SedaConfig
+   * @param useMemory voir SedaConfig
+   * @param identifyFileFormat voir SedaConfig
+   */
+  public SedaConfig(
+      boolean validate,
+      boolean format,
+      int indent,
+      int thread,
+      boolean strict,
+      boolean checkBinary,
+      boolean checkSize,
+      boolean checkDigest,
+      boolean useMemory,
+      boolean identifyFileFormat) {
+    this(
+        validate,
+        format,
+        indent,
+        thread,
+        strict,
+        checkBinary,
+        checkSize,
+        checkDigest,
+        useMemory,
+        identifyFileFormat,
+        false,
+        null);
+  }
 }

@@ -18,7 +18,13 @@
  */
 package fr.xelians.sipg.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.Temporal;
 
 /**
  * La classe EventBuilder facilite la création d'un objet Event en suivant le principe de conception
@@ -33,6 +39,7 @@ public class EventBuilder {
   private String typeCode;
   private String type;
   private LocalDateTime dateTime;
+  private ZoneOffset dateTimeOffset;
   private String detail;
   private String outcome;
   private String outcomeDetail;
@@ -89,8 +96,32 @@ public class EventBuilder {
    * @param dateTime la date et l'heure
    * @return le builder
    */
+  @JsonIgnore
   public EventBuilder withDateTime(LocalDateTime dateTime) {
     this.dateTime = dateTime;
+    this.dateTimeOffset = null;
+    return this;
+  }
+
+  /**
+   * Spécifie la date et heure de l'évènement, avec son décalage horaire.
+   *
+   * @param dateTime la date et heure de l'évènement
+   * @return le builder
+   */
+  @JsonIgnore
+  public EventBuilder withOffsetDateTime(OffsetDateTime dateTime) {
+    this.dateTime = DateTimes.toLocal(dateTime);
+    this.dateTimeOffset = DateTimes.toOffset(dateTime);
+    return this;
+  }
+
+  // Forme json : la date et son décalage horaire forment une seule propriété
+  @JsonProperty("dateTime")
+  @JsonDeserialize(using = DateTimes.Deserializer.class)
+  EventBuilder dateTimeFromJson(Temporal dateTime) {
+    this.dateTime = DateTimes.toLocal(dateTime);
+    this.dateTimeOffset = DateTimes.toOffset(dateTime);
     return this;
   }
 
@@ -155,15 +186,18 @@ public class EventBuilder {
    * @return l'évènement
    */
   public Event build() {
-    return new Event(
-        identifier,
-        typeCode,
-        type,
-        dateTime,
-        detail,
-        outcome,
-        outcomeDetail,
-        outcomeDetailMessage,
-        detailData);
+    Event event =
+        new Event(
+            identifier,
+            typeCode,
+            type,
+            dateTime,
+            detail,
+            outcome,
+            outcomeDetail,
+            outcomeDetailMessage,
+            detailData);
+    event.dateTimeOffset = dateTimeOffset;
+    return event;
   }
 }

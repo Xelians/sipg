@@ -24,7 +24,7 @@ import java.util.Objects;
 /**
  * La classe SignatureDescription contient la description de la signature.
  *
- * <p>Supporté en SEDA v2.3
+ * <p>Supporté en SEDA v2.3, et en SEDA v2.2 si l'option seda22SigningInformation est activée
  *
  * @author Emmanuel Deviller
  * @see SigningInformation

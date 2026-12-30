@@ -18,7 +18,13 @@
  */
 package fr.xelians.sipg.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.Temporal;
 
 /**
  * La classe FileInfoBuilder facilite la création d'un objet FileInfo en suivant le principe de
@@ -33,9 +39,11 @@ public class FileInfoBuilder {
   private String creatingApplicationName;
   private String creatingApplicationVersion;
   private LocalDateTime dateCreatedByApplication;
+  private ZoneOffset dateCreatedByApplicationOffset;
   private String creatingOs;
   private String creatingOsVersion;
   private LocalDateTime lastModified;
+  private ZoneOffset lastModifiedOffset;
 
   private FileInfoBuilder() {}
 
@@ -87,8 +95,33 @@ public class FileInfoBuilder {
    * @param dateCreatedByApplication la date de création du fichier
    * @return le builder
    */
+  @JsonIgnore
   public FileInfoBuilder withDateCreatedByApplication(LocalDateTime dateCreatedByApplication) {
     this.dateCreatedByApplication = dateCreatedByApplication;
+    this.dateCreatedByApplicationOffset = null;
+    return this;
+  }
+
+  /**
+   * Spécifie la date de création du fichier, avec son décalage horaire.
+   *
+   * @param dateCreatedByApplication la date de création du fichier
+   * @return le builder
+   */
+  @JsonIgnore
+  public FileInfoBuilder withOffsetDateCreatedByApplication(
+      OffsetDateTime dateCreatedByApplication) {
+    this.dateCreatedByApplication = DateTimes.toLocal(dateCreatedByApplication);
+    this.dateCreatedByApplicationOffset = DateTimes.toOffset(dateCreatedByApplication);
+    return this;
+  }
+
+  // Forme json : la date et son décalage horaire forment une seule propriété
+  @JsonProperty("dateCreatedByApplication")
+  @JsonDeserialize(using = DateTimes.Deserializer.class)
+  FileInfoBuilder dateCreatedByApplicationFromJson(Temporal dateCreatedByApplication) {
+    this.dateCreatedByApplication = DateTimes.toLocal(dateCreatedByApplication);
+    this.dateCreatedByApplicationOffset = DateTimes.toOffset(dateCreatedByApplication);
     return this;
   }
 
@@ -120,8 +153,32 @@ public class FileInfoBuilder {
    * @param lastModified la date de la dernière modification du fichier
    * @return le builder
    */
+  @JsonIgnore
   public FileInfoBuilder withLastModified(LocalDateTime lastModified) {
     this.lastModified = lastModified;
+    this.lastModifiedOffset = null;
+    return this;
+  }
+
+  /**
+   * Spécifie la date de dernière modification du fichier, avec son décalage horaire.
+   *
+   * @param lastModified la date de dernière modification du fichier
+   * @return le builder
+   */
+  @JsonIgnore
+  public FileInfoBuilder withOffsetLastModified(OffsetDateTime lastModified) {
+    this.lastModified = DateTimes.toLocal(lastModified);
+    this.lastModifiedOffset = DateTimes.toOffset(lastModified);
+    return this;
+  }
+
+  // Forme json : la date et son décalage horaire forment une seule propriété
+  @JsonProperty("lastModified")
+  @JsonDeserialize(using = DateTimes.Deserializer.class)
+  FileInfoBuilder lastModifiedFromJson(Temporal lastModified) {
+    this.lastModified = DateTimes.toLocal(lastModified);
+    this.lastModifiedOffset = DateTimes.toOffset(lastModified);
     return this;
   }
 
@@ -131,13 +188,17 @@ public class FileInfoBuilder {
    * @return le fileinfo
    */
   public FileInfo build() {
-    return new FileInfo(
-        filename,
-        creatingApplicationName,
-        creatingApplicationVersion,
-        dateCreatedByApplication,
-        creatingOs,
-        creatingOsVersion,
-        lastModified);
+    FileInfo fileInfo =
+        new FileInfo(
+            filename,
+            creatingApplicationName,
+            creatingApplicationVersion,
+            dateCreatedByApplication,
+            creatingOs,
+            creatingOsVersion,
+            lastModified);
+    fileInfo.dateCreatedByApplicationOffset = dateCreatedByApplicationOffset;
+    fileInfo.lastModifiedOffset = lastModifiedOffset;
+    return fileInfo;
   }
 }
