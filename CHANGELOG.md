@@ -11,6 +11,11 @@
 * **Erreurs de lecture** : un fichier qui ne peut pas être lu jusqu'au bout provoque une `SipException`. L'erreur pouvait
   passer inaperçue et donner un format inconnu ou erroné.
 
+### Corrections
+
+* **Archive ZIP endommagée** : l'identification d'un fichier ZIP, docx, xlsx ou odt dont l'index est abîmé pouvait ne jamais
+  se terminer. Le fichier garde maintenant son format générique.
+
 ### Performances
 
 * Les fichiers volumineux sont lus par blocs plus grands, ce qui accélère leur identification.

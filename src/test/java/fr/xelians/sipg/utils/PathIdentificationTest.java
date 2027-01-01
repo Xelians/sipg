@@ -23,12 +23,16 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
 import fr.xelians.sipg.TestInit;
+import java.io.EOFException;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -39,6 +43,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -175,6 +180,32 @@ class PathIdentificationTest {
         assertDoesNotThrow(() -> formats(path, FilenameUtils.getExtension(name)));
         assertDoesNotThrow(() -> formats(path, null));
       }
+    }
+  }
+
+  /** Test a zip whose index leads before the start of the file, on which DROID looped forever. */
+  @Test
+  void testDamagedZipIndex() throws IOException {
+    byte[] bytes = Files.readAllBytes(Path.of(TestInit.TEST_RESOURCES, "enveloppe.docx"));
+    // The high byte of the offset of the central directory, in the last record of the file
+    bytes[bytes.length - 3] = 0x75;
+    Path path = Files.write(tmpDir.resolve("index.docx"), bytes);
+
+    List<String> formats =
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> formats(path, "docx"));
+    assertEquals(List.of("fmt/189", "x-fmt/263"), formats);
+  }
+
+  /** Test the lack of bytes is an error for a container only, and not at the end of the file. */
+  @Test
+  void testStrictReader() throws IOException {
+    Path path = Files.write(tmpDir.resolve("strict"), new byte[10]);
+    try (PathReader reader = new PathReader(path, 10)) {
+      assertNull(reader.getWindow(-1));
+      reader.setStrict();
+      assertThrows(EOFException.class, () -> reader.getWindow(-1));
+      assertNull(reader.getWindow(10));
+      assertNotNull(reader.getWindow(9));
     }
   }
 
