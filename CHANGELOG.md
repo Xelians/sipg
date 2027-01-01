@@ -1,5 +1,18 @@
 # Notes de version
 
+## 1.58
+
+### Nouveautés
+
+* **Identification des formats** : elle accepte les fichiers de tout système de fichiers Java, par exemple un fichier en mémoire
+  (jimfs) ou l'entrée d'une archive ZIP ouverte avec `FileSystems`. Auparavant, seuls les fichiers du disque étaient acceptés.
+  Un conteneur OLE2 (doc, xls, msg...) qui n'est pas sur le disque est copié dans un fichier temporaire, supprimé aussitôt
+  après.
+
+### Performances
+
+* Les fichiers volumineux sont lus par blocs plus grands, ce qui accélère leur identification.
+
 ## 1.57
 
 ### Performances

@@ -1146,8 +1146,6 @@ class SedaJsonConverter {
         ObjectNode digest = (ObjectNode) node.get(MESSAGE_DIGEST);
         digest.put(VALUE, SipUtils.digestHex(binaryPath, digest.get(ALGORITHM).asText()));
 
-        // L'identification du format opère sur le fichier source car la librairie Droid ne
-        // supporte pas les systèmes de fichiers NIO (zip, jimfs)
         processFileFormatIdentification(binaryPath);
 
         // Add binary file to zip

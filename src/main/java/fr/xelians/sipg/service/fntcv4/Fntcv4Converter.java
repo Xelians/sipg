@@ -792,8 +792,6 @@ class Fntcv4Converter {
                       + binaryPath.getFileName());
         }
 
-        // Note. The Signature Identifier does not fully support NIO2 (i.e. does not work with
-        // jimfs)
         if (StringUtils.isBlank(bdot.getFormat())) {
           String ext = FilenameUtils.getExtension(binaryPath.getFileName().toString());
           List<IdentificationResult> results =
