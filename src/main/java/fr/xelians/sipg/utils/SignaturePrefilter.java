@@ -21,6 +21,7 @@ package fr.xelians.sipg.utils;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -31,7 +32,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import net.byteseek.matcher.sequence.SequenceMatcher;
-import org.jspecify.annotations.Nullable;
 import uk.gov.nationalarchives.droid.core.signature.ByteReader;
 import uk.gov.nationalarchives.droid.core.signature.droid6.ByteSequence;
 import uk.gov.nationalarchives.droid.core.signature.droid6.InternalSignature;
@@ -62,35 +62,39 @@ final class SignaturePrefilter {
 
   private static final int PAIRS = 1 << 16;
 
+  private static final String START_OF_FILE = "BOFoffset";
+
+  private final List<InternalSignature> signatures;
+
   // The distinct anchors, and the indexes of those each signature needs
   private final List<byte[]> anchors = new ArrayList<>();
-  private final Map<InternalSignature, int[]> required = new IdentityHashMap<>();
+  private final Map<InternalSignature, BitSet> required = new IdentityHashMap<>();
 
   // Wu-Manber search on pairs of bytes: how far to move when the window of the length of the
   // shortest anchor ends with a pair, and the anchors to compare when it does not move
   private int shortest;
   private int longest;
   private byte[] shifts = {};
-  private final Map<Integer, int[]> candidates = new HashMap<>();
+  private final Map<Integer, List<Integer>> candidates = new HashMap<>();
 
   SignaturePrefilter(List<InternalSignature> signatures) {
-    Map<String, Integer> indexes = new HashMap<>();
+    this.signatures = signatures;
+    Map<ByteBuffer, Integer> indexes = new HashMap<>();
     for (InternalSignature signature : signatures) {
-      int[] needed =
-          wholeFileSequences(signature).stream()
-              .map(SignaturePrefilter::anchor)
-              .filter(anchor -> anchor.length >= MIN_ANCHOR_LENGTH)
-              .mapToInt(
-                  anchor ->
-                      indexes.computeIfAbsent(
-                          Arrays.toString(anchor),
-                          key -> {
-                            anchors.add(anchor);
-                            return anchors.size() - 1;
-                          }))
-              .distinct()
-              .toArray();
-      if (needed.length > 0) {
+      BitSet needed = new BitSet();
+      for (SubSequence sequence : wholeFileSequences(signature)) {
+        byte[] anchor = anchor(sequence);
+        if (anchor.length >= MIN_ANCHOR_LENGTH) {
+          Integer known = indexes.putIfAbsent(ByteBuffer.wrap(anchor), anchors.size());
+          if (known == null) {
+            needed.set(anchors.size());
+            anchors.add(anchor);
+          } else {
+            needed.set(known);
+          }
+        }
+      }
+      if (!needed.isEmpty()) {
         required.put(signature, needed);
       }
     }
@@ -148,15 +152,7 @@ final class SignaturePrefilter {
         int pair = pair(anchor, i);
         shifts[pair] = (byte) Math.min(shifts[pair], shortest - 1 - i);
       }
-      int added = index;
-      candidates.merge(
-          pair(anchor, shortest - 1),
-          new int[] {added},
-          (known, more) -> {
-            int[] all = Arrays.copyOf(known, known.length + 1);
-            all[known.length] = added;
-            return all;
-          });
+      candidates.computeIfAbsent(pair(anchor, shortest - 1), key -> new ArrayList<>()).add(index);
     }
   }
 
@@ -166,29 +162,39 @@ final class SignaturePrefilter {
 
   /** The prefilter applied to a file. */
   Scan scan(Path path) {
-    return new Scan(path, BLOCK_SIZE);
+    return scan(path, BLOCK_SIZE);
   }
 
-  /** Same as above, reading blocks of that size. */
+  /** Visible for tests: small blocks exercise the anchors that span two of them. */
   Scan scan(Path path, int blockSize) {
     return new Scan(path, blockSize);
   }
 
-  /** The signatures ruled out for a file, which is read at the first signature that needs it. */
+  /**
+   * The signatures ruled out for a file. The file is read at the first signature that needs it, and
+   * only until its anchors are found: a signature that needs others resumes the search.
+   */
   final class Scan {
 
     private final Path path;
     private final int blockSize;
-    private @Nullable BitSet found;
+    private final BitSet found = new BitSet();
+    private long position;
+    private boolean finished;
 
     private Scan(Path path, int blockSize) {
       this.path = path;
       this.blockSize = blockSize;
     }
 
+    /** The signatures to try on the file, in the order of DROID. */
+    List<InternalSignature> signatures() {
+      return signatures;
+    }
+
     /** Whether the signature cannot match the file. When false, it is up to DROID. */
     boolean excludes(InternalSignature signature, ByteReader<?> file) throws IOException {
-      int[] needed = required.get(signature);
+      BitSet needed = required.get(signature);
       if (needed == null) {
         return false;
       }
@@ -196,46 +202,63 @@ final class SignaturePrefilter {
       if (!matchesEnds(signature, file)) {
         return true;
       }
-      if (found == null) {
-        found = findAnchors();
+      if (!finished && !holds(needed)) {
+        findAnchors(needed);
       }
-      return !Arrays.stream(needed).allMatch(found::get);
+      return !holds(needed);
+    }
+
+    private boolean holds(BitSet needed) {
+      return needed.stream().allMatch(found::get);
     }
 
     private boolean matchesEnds(InternalSignature signature, ByteReader<?> file) {
       for (ByteSequence sequence : signature.getByteSequences()) {
-        boolean bounded =
-            (sequence.isAnchoredToBOF() || sequence.isAnchoredToEOF())
-                && sequence.getNumberOfSubSequences() == 1;
-        if (bounded && !sequence.matches(file, DroidUtils.MAX_BYTES_TO_SCAN)) {
+        if (!matchesEnd(sequence, file)) {
           return false;
         }
       }
       return true;
     }
 
-    private BitSet findAnchors() throws IOException {
-      BitSet present = new BitSet(anchors.size());
+    private boolean matchesEnd(ByteSequence sequence, ByteReader<?> file) {
+      if (!sequence.isAnchoredToBOF() && !sequence.isAnchoredToEOF()) {
+        return true;
+      }
+      if (sequence.getNumberOfSubSequences() == 1) {
+        return sequence.matches(file, DroidUtils.MAX_BYTES_TO_SCAN);
+      }
+      // The first part is at the start of the file, unless the file itself tells where to look
+      return !START_OF_FILE.equals(sequence.getReference())
+          || sequence
+              .getSubSequences()
+              .getFirst()
+              .findSequenceFromPosition(0, file, DroidUtils.MAX_BYTES_TO_SCAN, true, false);
+    }
+
+    private void findAnchors(BitSet needed) throws IOException {
       // What is left of a block is searched again with the next one: an anchor may span both
       int overlap = longest - 1;
       byte[] buffer = new byte[(int) Math.min(blockSize, Files.size(path)) + overlap];
       int kept = 0;
       try (InputStream is = Files.newInputStream(path)) {
-        int read;
-        while ((read = is.readNBytes(buffer, kept, buffer.length - kept)) > 0) {
-          int end = kept + read;
-          search(buffer, end, present);
-          if (present.cardinality() == anchors.size()) {
-            break;
+        is.skipNBytes(position);
+        while (!holds(needed)) {
+          int read = is.readNBytes(buffer, kept, buffer.length - kept);
+          if (read == 0) {
+            finished = true;
+            return;
           }
+          int end = kept + read;
+          search(buffer, end);
           kept = Math.min(overlap, end);
           System.arraycopy(buffer, end - kept, buffer, 0, kept);
+          position += end - kept;
         }
       }
-      return present;
     }
 
-    private void search(byte[] buffer, int end, BitSet present) {
+    private void search(byte[] buffer, int end) {
       int last = shortest - 1;
       while (last < end) {
         int pair = pair(buffer, last);
@@ -246,7 +269,7 @@ final class SignaturePrefilter {
             byte[] anchor = anchors.get(index);
             int stop = start + anchor.length;
             if (stop <= end && Arrays.equals(buffer, start, stop, anchor, 0, anchor.length)) {
-              present.set(index);
+              found.set(index);
             }
           }
           shift = 1;

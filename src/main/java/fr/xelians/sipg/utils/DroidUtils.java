@@ -7,7 +7,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
 import org.jspecify.annotations.Nullable;
@@ -108,7 +107,7 @@ public final class DroidUtils {
 
   public static boolean isSupportedExtension(@Nullable String ext) {
     return StringUtils.isNotBlank(ext)
-        && DroidSignaturesHolder.SIGNATURES.containsKey(ext.toUpperCase());
+        && DroidSignaturesHolder.PREFILTERS.containsKey(ext.toUpperCase());
   }
 
   public static List<IdentificationResult> matchBinarySignatures(
@@ -118,7 +117,7 @@ public final class DroidUtils {
         path,
         extension,
         DroidSignaturesHolder.INSTANCE,
-        DroidSignaturesHolder.SIGNATURES,
+        DroidSignaturesHolder.PREFILTERS,
         matchExtension);
   }
 
@@ -135,7 +134,7 @@ public final class DroidUtils {
       Path path,
       @Nullable String extension,
       BinarySignatureIdentifier bsi,
-      Map<String, List<InternalSignature>> signatures,
+      Map<String, SignaturePrefilter> prefilters,
       boolean matchExtension) {
 
     RequestIdentifier identifier = new RequestIdentifier(path.toUri());
@@ -149,13 +148,9 @@ public final class DroidUtils {
       // Optimized path
       List<IdentificationResult> results = List.of();
       if (StringUtils.isNotBlank(extension)) {
-        String ext = extension.toUpperCase();
-        List<InternalSignature> intSigs = signatures.get(ext);
-        if (intSigs != null) {
-          SignaturePrefilter prefilter =
-              DroidSignaturesHolder.PREFILTERS.computeIfAbsent(
-                  ext, key -> new SignaturePrefilter(intSigs));
-          results = matchBinarySignatures(request, intSigs, prefilter.scan(path)).getResults();
+        SignaturePrefilter prefilter = prefilters.get(extension.toUpperCase());
+        if (prefilter != null) {
+          results = matchBinarySignatures(request, prefilter.scan(path)).getResults();
         }
       }
 
@@ -241,15 +236,12 @@ public final class DroidUtils {
   }
 
   private static IdentificationResultCollection matchBinarySignatures(
-      IdentificationRequest<?> request,
-      List<InternalSignature> intSigs,
-      SignaturePrefilter.Scan scan)
-      throws IOException {
+      IdentificationRequest<?> request, SignaturePrefilter.Scan scan) throws IOException {
 
     IdentificationResultCollection results = new IdentificationResultCollection(request);
     results.setRequestMetaData(request.getRequestMetaData());
     ByteReader<?> byteReader = new IdentificationRequestByteReaderAdapter<>(request);
-    runFileIdentification(byteReader, intSigs, scan);
+    runFileIdentification(byteReader, scan);
     final int numHits = byteReader.getNumHits();
     for (int i = 0; i < numHits; i++) {
       FileFormatHit hit = byteReader.getHit(i);
@@ -267,10 +259,9 @@ public final class DroidUtils {
   }
 
   private static void runFileIdentification(
-      final ByteReader<?> targetFile, List<InternalSignature> intSigs, SignaturePrefilter.Scan scan)
-      throws IOException {
+      final ByteReader<?> targetFile, SignaturePrefilter.Scan scan) throws IOException {
 
-    final List<InternalSignature> matchingSigs = getMatchingSignatures(targetFile, intSigs, scan);
+    final List<InternalSignature> matchingSigs = getMatchingSignatures(targetFile, scan);
     for (final InternalSignature internalSig : matchingSigs) {
       targetFile.setPositiveIdent();
       final int numFileFormats = internalSig.getNumFileFormats();
@@ -287,12 +278,11 @@ public final class DroidUtils {
   }
 
   private static List<InternalSignature> getMatchingSignatures(
-      ByteReader<?> targetFile, List<InternalSignature> intSigs, SignaturePrefilter.Scan scan)
-      throws IOException {
+      ByteReader<?> targetFile, SignaturePrefilter.Scan scan) throws IOException {
 
     List<InternalSignature> matchingSigs = new ArrayList<>();
     if (targetFile.getNumBytes() > 0) {
-      for (final InternalSignature internalSig : intSigs) {
+      for (final InternalSignature internalSig : scan.signatures()) {
         if (!scan.excludes(internalSig, targetFile)
             && internalSig.matches(targetFile, MAX_BYTES_TO_SCAN)) {
           matchingSigs.add(internalSig);
@@ -310,11 +300,7 @@ public final class DroidUtils {
     private static final BinarySignatureIdentifier INSTANCE = initDroidSignatures();
 
     // Built with INSTANCE in the holder initialization, so it is never read before being filled
-    private static final Map<String, List<InternalSignature>> SIGNATURES =
-        indexByExtension(INSTANCE);
-
-    // By extension too, each built at its first use
-    private static final Map<String, SignaturePrefilter> PREFILTERS = new ConcurrentHashMap<>();
+    private static final Map<String, SignaturePrefilter> PREFILTERS = indexByExtension(INSTANCE);
 
     /**
      * Initialise les identifiants binaires des signatures Droid à partir de la ressource par
@@ -343,8 +329,7 @@ public final class DroidUtils {
       }
     }
 
-    private static Map<String, List<InternalSignature>> indexByExtension(
-        BinarySignatureIdentifier bsi) {
+    private static Map<String, SignaturePrefilter> indexByExtension(BinarySignatureIdentifier bsi) {
       Map<String, List<InternalSignature>> signatures = new HashMap<>();
       for (InternalSignature signature : bsi.getSigFile().getSignatures()) {
         for (int i = 0; i < signature.getNumFileFormats(); i++) {
@@ -354,7 +339,9 @@ public final class DroidUtils {
           }
         }
       }
-      return signatures;
+      Map<String, SignaturePrefilter> prefilters = new HashMap<>();
+      signatures.forEach((ext, sigs) -> prefilters.put(ext, new SignaturePrefilter(sigs)));
+      return prefilters;
     }
   }
 
