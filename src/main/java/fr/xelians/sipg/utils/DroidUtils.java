@@ -28,7 +28,6 @@ import uk.gov.nationalarchives.droid.core.interfaces.archive.ArchiveFormatResolv
 import uk.gov.nationalarchives.droid.core.interfaces.archive.ArchiveFormatResolverImpl;
 import uk.gov.nationalarchives.droid.core.interfaces.archive.ContainerIdentifierFactory;
 import uk.gov.nationalarchives.droid.core.interfaces.archive.ContainerIdentifierFactoryImpl;
-import uk.gov.nationalarchives.droid.core.interfaces.resource.FileSystemIdentificationRequest;
 import uk.gov.nationalarchives.droid.core.interfaces.resource.RequestMetaData;
 import uk.gov.nationalarchives.droid.core.interfaces.signature.SignatureFileException;
 import uk.gov.nationalarchives.droid.core.signature.ByteReader;
@@ -140,8 +139,8 @@ public final class DroidUtils {
     RequestIdentifier identifier = new RequestIdentifier(path.toUri());
     identifier.setParentId(1L);
 
-    try (FileSystemIdentificationRequest request =
-        new FileSystemIdentificationRequest(createMetadata(path), identifier)) {
+    try (PathIdentificationRequest request =
+        new PathIdentificationRequest(createMetadata(path), identifier)) {
       request.setExtension(extension);
       request.open(path);
 
@@ -150,7 +149,8 @@ public final class DroidUtils {
       if (StringUtils.isNotBlank(extension)) {
         SignaturePrefilter prefilter = prefilters.get(extension.toUpperCase());
         if (prefilter != null) {
-          results = matchBinarySignatures(request, prefilter.scan(path)).getResults();
+          results =
+              matchBinarySignatures(request, prefilter.scan(request.getSource())).getResults();
         }
       }
 

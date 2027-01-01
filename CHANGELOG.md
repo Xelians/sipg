@@ -1,5 +1,20 @@
 # Notes de version
 
+## 1.58
+
+### Nouveautés
+
+* **Identification des formats** : elle accepte les fichiers de tout système de fichiers Java, par exemple un fichier en mémoire
+  (jimfs) ou l'entrée d'une archive ZIP ouverte avec `FileSystems`. Auparavant, seuls les fichiers du disque étaient acceptés.
+  Hors du disque, un fichier de plus de 16 Mo ou un conteneur OLE2 (doc, xls, msg...) est copié dans un fichier temporaire,
+  supprimé aussitôt après.
+* **Erreurs de lecture** : un fichier qui ne peut pas être lu jusqu'au bout provoque une `SipException`. L'erreur pouvait
+  passer inaperçue et donner un format inconnu ou erroné.
+
+### Performances
+
+* Les fichiers volumineux sont lus par blocs plus grands, ce qui accélère leur identification.
+
 ## 1.57
 
 ### Performances

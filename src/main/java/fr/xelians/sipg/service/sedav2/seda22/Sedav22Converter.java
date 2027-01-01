@@ -1564,8 +1564,6 @@ class Sedav22Converter {
 
     private void processFileFormatIdentification(Path binaryPath) {
       if (identifyFileFormat) {
-        // Note. The Signature Identifier does not fully support NIO2 (i.e. does not work with
-        // jimfs)
         String ext = FilenameUtils.getExtension(binaryPath.getFileName().toString());
         List<IdentificationResult> results =
             DroidUtils.matchBinarySignatures(binaryPath, ext, true);
