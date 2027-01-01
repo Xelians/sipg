@@ -1,5 +1,15 @@
 # Notes de version
 
+## 1.57
+
+### Performances
+
+* **Identification des formats** : l'identification d'un fichier volumineux dont l'extension est connue est plus rapide,
+  notamment celle d'un PDF qui n'est ni un PDF/A, ni un PDF/X, ni un PDF/E. Le fichier n'est plus relu en entier pour chacun de
+  ces profils : une seule lecture écarte ceux dont le marqueur est absent. DROID décide toujours pour les autres, et les
+  formats trouvés sont les mêmes qu'avec la version 1.56.
+  En contrepartie, l'identification d'un PDF/A-1 volumineux est plus lente si ses métadonnées sont à la fin du fichier.
+
 ## 1.56
 
 ### À vérifier avant la mise à jour
