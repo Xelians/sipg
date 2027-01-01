@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import fr.xelians.sipg.TestInit;
+import fr.xelians.sipg.TestUtils;
 import fr.xelians.sipg.model.ArchiveTransfer;
 import fr.xelians.sipg.model.ArchiveUnit;
 import fr.xelians.sipg.service.sedajson.SedaJsonConfig;
@@ -47,7 +48,6 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
-import java.util.zip.ZipFile;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.junit.jupiter.api.Test;
@@ -99,7 +99,7 @@ class BinaryPathSupplierTest {
 
     assertEquals(Collections.nCopies(UNITS, 0L), filesAtCall);
     assertEquals(0, countFiles(supplyDir));
-    assertEquals(UNITS, countBinaries(zipPath, "content/"));
+    assertEquals(UNITS, TestUtils.countBinaries(zipPath, "content/"));
     // Le contrôle de l'archive retrouve chaque binaire par son URI, avec sa taille et son empreinte
     SedaJsonService.getInstance().validate(zipPath, jsonConfig);
   }
@@ -175,7 +175,7 @@ class BinaryPathSupplierTest {
     // Appelés pendant le parcours des unités, les fournisseurs auraient vu 0, 1 puis 2 fichiers
     assertEquals(Collections.nCopies(UNITS, 0L), filesAtCall);
     assertEquals(0, countFiles(supplyDir));
-    assertEquals(UNITS, countBinaries(zipPath, "Content/"));
+    assertEquals(UNITS, TestUtils.countBinaries(zipPath, "Content/"));
     // Le contrôle de l'archive retrouve chaque binaire par son URI, avec sa taille et son empreinte
     service.validate(zipPath, sedaConfig);
   }
@@ -215,14 +215,6 @@ class BinaryPathSupplierTest {
   private static long countFiles(Path dir) throws IOException {
     try (Stream<Path> files = Files.list(dir)) {
       return files.count();
-    }
-  }
-
-  private static long countBinaries(Path zipPath, String contentDir) throws IOException {
-    try (ZipFile zipFile = new ZipFile(zipPath.toFile())) {
-      return zipFile.stream()
-          .filter(e -> !e.isDirectory() && e.getName().startsWith(contentDir))
-          .count();
     }
   }
 }

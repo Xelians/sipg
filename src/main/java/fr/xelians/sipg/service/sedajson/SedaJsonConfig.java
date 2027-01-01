@@ -19,6 +19,7 @@
 package fr.xelians.sipg.service.sedajson;
 
 import fr.xelians.sipg.service.common.OmissionListener;
+import java.util.concurrent.Executor;
 
 /**
  * La classe SedaJsonConfig représente la configuration utilisée lors de la conversion et de la
@@ -29,12 +30,12 @@ import fr.xelians.sipg.service.common.OmissionListener;
  *     conversion
  * @param format spécifie si le manifeste doit être formaté (pretty-print)
  * @param indent spécifie la valeur de l'indentation lors du formatage
- * @param thread spécifie le nombre de threads à utiliser lors de la conversion
+ * @param thread spécifie le nombre de threads de la conversion et de la validation
  * @param strict spécifie si la conversion doit être stricte
  * @param checkBinary spécifie si la validation vérifie les objets binaires
  * @param checkSize spécifie si la validation vérifie la taille des objets binaires
  * @param checkDigest spécifie si la validation vérifie l'empreinte des objets binaires
- * @param useMemory spécifie si la génération du sip utilise la mémoire ou le disque
+ * @param useMemory spécifie si la génération du sip utilise davantage de mémoire
  * @param identifyFileFormat spécifie si le format de fichier des objets binaires doit être
  *     identifié
  * @param xmlId spécifie si un identifiant unique XmlId est généré pour chaque unité d'archive et
@@ -43,6 +44,9 @@ import fr.xelians.sipg.service.common.OmissionListener;
  * @param signingInformationExtended spécifie si le bloc libre Extended de SigningInformation est
  *     écrit
  * @param omissionListener spécifie l'écouteur des éléments omis, ou null
+ * @param storeCompressed spécifie si les fichiers déjà compressés sont stockés tels quels dans le
+ *     sip
+ * @param executor spécifie l'exécuteur des tâches, ou null pour créer les threads nécessaires
  * @author Emmanuel Deviller
  * @see SedaJsonConfigBuilder
  */
@@ -60,10 +64,65 @@ public record SedaJsonConfig(
     boolean xmlId,
     long maxManifestSize,
     boolean signingInformationExtended,
-    OmissionListener omissionListener) {
+    OmissionListener omissionListener,
+    boolean storeCompressed,
+    Executor executor) {
 
   /** The constant DEFAULT. */
   public static final SedaJsonConfig DEFAULT = SedaJsonConfigBuilder.builder().build();
+
+  /**
+   * Instancie une configuration qui stocke tels quels les fichiers déjà compressés, et crée les
+   * threads nécessaires.
+   *
+   * @param validate voir SedaJsonConfig
+   * @param format voir SedaJsonConfig
+   * @param indent voir SedaJsonConfig
+   * @param thread voir SedaJsonConfig
+   * @param strict voir SedaJsonConfig
+   * @param checkBinary voir SedaJsonConfig
+   * @param checkSize voir SedaJsonConfig
+   * @param checkDigest voir SedaJsonConfig
+   * @param useMemory voir SedaJsonConfig
+   * @param identifyFileFormat voir SedaJsonConfig
+   * @param xmlId voir SedaJsonConfig
+   * @param maxManifestSize voir SedaJsonConfig
+   * @param signingInformationExtended voir SedaJsonConfig
+   * @param omissionListener voir SedaJsonConfig
+   */
+  public SedaJsonConfig(
+      boolean validate,
+      boolean format,
+      int indent,
+      int thread,
+      boolean strict,
+      boolean checkBinary,
+      boolean checkSize,
+      boolean checkDigest,
+      boolean useMemory,
+      boolean identifyFileFormat,
+      boolean xmlId,
+      long maxManifestSize,
+      boolean signingInformationExtended,
+      OmissionListener omissionListener) {
+    this(
+        validate,
+        format,
+        indent,
+        thread,
+        strict,
+        checkBinary,
+        checkSize,
+        checkDigest,
+        useMemory,
+        identifyFileFormat,
+        xmlId,
+        maxManifestSize,
+        signingInformationExtended,
+        omissionListener,
+        true,
+        null);
+  }
 
   /**
    * Instancie une configuration sans écouteur des éléments omis, ni bloc Extended dans

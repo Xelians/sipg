@@ -19,6 +19,7 @@
 package fr.xelians.sipg.service.sedajson;
 
 import fr.xelians.sipg.service.common.OmissionListener;
+import java.util.concurrent.Executor;
 
 /**
  * La classe SedaJsonConfigBuilder facilite la création d'un objet SedaJsonConfig en suivant le
@@ -46,6 +47,8 @@ public class SedaJsonConfigBuilder {
   private long maxManifestSize = DEFAULT_MAX_MANIFEST_SIZE;
   private boolean signingInformationExtended = false;
   private OmissionListener omissionListener;
+  private boolean storeCompressed = true;
+  private Executor executor;
 
   private SedaJsonConfigBuilder() {}
 
@@ -93,8 +96,8 @@ public class SedaJsonConfigBuilder {
   }
 
   /**
-   * Spécifie le nombre de threads à utiliser lors de la conversion. Le nombre de cœurs du CPU par
-   * défaut.
+   * Spécifie le nombre de threads à utiliser lors de la conversion et de la vérification des
+   * empreintes, thread appelant compris. Le nombre de cœurs du CPU par défaut.
    *
    * @param thread le nombre de threads
    * @return le builder
@@ -152,12 +155,11 @@ public class SedaJsonConfigBuilder {
   }
 
   /**
-   * Spécifie si la génération du sip utilise la mémoire ou le disque. La génération en mémoire peut
-   * s'avérer légèrement plus rapide, mais peut entrainer un dépassement de la mémoire de la machine
-   * virtuelle. Il est fortement conseiller de s'assurer de connaitre la capacité mémoire de la
-   * machine virtuelle et des sip à générer avant d'utiliser cette option.
+   * Spécifie si la génération du sip utilise davantage de mémoire pour éviter les fichiers
+   * temporaires. Chaque thread garde en mémoire jusqu'à 10 Mo d'un fichier, au lieu de 1 Mo par
+   * défaut. Au-delà, un fichier temporaire est créé à côté du sip, ou le fichier est relu.
    *
-   * @param useMemory si la genération du sip doit se faire en mémoire
+   * @param useMemory si la génération du sip utilise davantage de mémoire
    * @return le builder
    */
   public SedaJsonConfigBuilder useMemory(boolean useMemory) {
@@ -232,6 +234,35 @@ public class SedaJsonConfigBuilder {
   }
 
   /**
+   * Spécifie si les fichiers déjà compressés (jpeg, pdf, mp4...) sont stockés tels quels dans le
+   * sip. Les compresser à nouveau prend du temps et ne réduit presque pas leur taille. True par
+   * défaut. Si l'option est désactivée, tous les fichiers sont compressés.
+   *
+   * @param storeCompressed si les fichiers déjà compressés sont stockés tels quels
+   * @return le builder
+   */
+  public SedaJsonConfigBuilder storeCompressed(boolean storeCompressed) {
+    this.storeCompressed = storeCompressed;
+    return this;
+  }
+
+  /**
+   * Spécifie l'exécuteur des tâches, que l'application peut partager entre plusieurs appels pour
+   * limiter le nombre total de threads. L'exécuteur n'est jamais arrêté par la librairie. Par
+   * défaut, chaque appel crée puis arrête ses propres threads.
+   *
+   * <p>Le thread appelant participe aux tâches. L'option {@link #thread(int)} limite toujours le
+   * nombre de tâches simultanées d'un même appel.
+   *
+   * @param executor l'exécuteur des tâches, ou null
+   * @return le builder
+   */
+  public SedaJsonConfigBuilder executor(Executor executor) {
+    this.executor = executor;
+    return this;
+  }
+
+  /**
    * Instancie la classe SedaJsonConfig selon les paramètres précédemment spécifiés dans le builder.
    *
    * @return la configuration SEDA JSON
@@ -251,6 +282,8 @@ public class SedaJsonConfigBuilder {
         xmlId,
         maxManifestSize,
         signingInformationExtended,
-        omissionListener);
+        omissionListener,
+        storeCompressed,
+        executor);
   }
 }

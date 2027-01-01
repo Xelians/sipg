@@ -41,22 +41,24 @@ import static fr.xelians.sipg.utils.SipUtils.*;
 
 import fr.gouv.culture.archivesdefrance.seda.v23.*;
 import fr.xelians.sipg.model.*;
+import fr.xelians.sipg.service.common.BinaryTask;
 import fr.xelians.sipg.service.common.ConversionContext;
+import fr.xelians.sipg.service.common.ParallelTasks;
 import fr.xelians.sipg.service.sedav2.SedaConfig;
 import fr.xelians.sipg.service.sedav2.SedaOmissions;
 import fr.xelians.sipg.service.sedav2.SedaRequirements;
-import fr.xelians.sipg.utils.DroidUtils;
 import fr.xelians.sipg.utils.SipException;
 import fr.xelians.sipg.utils.SipUtils;
 import fr.xelians.sipg.utils.XmlSecurity;
+import fr.xelians.sipg.utils.ZipWriter;
 import jakarta.xml.bind.JAXBElement;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.io.StringReader;
 import java.math.BigInteger;
-import java.nio.file.*;
+import java.nio.file.Path;
 import java.util.*;
-import java.util.concurrent.*;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import javax.xml.datatype.XMLGregorianCalendar;
@@ -64,17 +66,13 @@ import javax.xml.namespace.QName;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
-import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.w3c.dom.Document;
 import org.w3c.dom.Node;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
-import uk.gov.nationalarchives.droid.core.interfaces.IdentificationResult;
 
 /**
  * La classe Sedav2Converter contient les informations et fonctions nécessaires à la conversion
@@ -88,7 +86,6 @@ import uk.gov.nationalarchives.droid.core.interfaces.IdentificationResult;
  */
 class Sedav23Converter {
 
-  private static final Logger LOGGER = LoggerFactory.getLogger(Sedav23Converter.class);
   private static final String EXT_NS = "fr:gouv:culture:archivesdefrance:seda:v2.3";
   public static final String XMLNS = "xmlns";
 
@@ -96,7 +93,7 @@ class Sedav23Converter {
   private final AtomicInteger idCounter = new AtomicInteger();
   private final ObjectFactory sedav2Factory = new ObjectFactory();
   private final DocumentBuilder documentBuilder;
-  private final FileSystem zipArchive;
+  private final ZipWriter zip;
   private final ConversionContext context;
   private final SedaRequirements requirements;
   private final boolean identifyFileFormat;
@@ -104,11 +101,8 @@ class Sedav23Converter {
   private final HashMap<ArchiveUnit, ArchiveUnitType> archiveMap = new HashMap<>();
 
   private Sedav23Converter(
-      FileSystem zipArchive,
-      SedaConfig config,
-      ConversionContext context,
-      SedaRequirements requirements) {
-    this.zipArchive = zipArchive;
+      ZipWriter zip, SedaConfig config, ConversionContext context, SedaRequirements requirements) {
+    this.zip = zip;
     this.context = context;
     this.requirements = requirements;
     this.identifyFileFormat = config.identifyFileFormat();
@@ -123,11 +117,11 @@ class Sedav23Converter {
 
   /**
    * Convertit une archive en transfert SEDA v2.3. Les objets binaires sont copiés dans le paquet
-   * zip spécifié par le paramètre zipArchive. En l'absence de paquet zip, leurs empreintes et leurs
+   * zip spécifié par le paramètre zip. En l'absence de paquet zip, leurs empreintes et leurs
    * tailles sont calculées, mais aucun objet binaire n'est copié.
    *
    * @param archiveTransfer l'archive à convertir
-   * @param zipArchive le paquet zip de destination, ou null
+   * @param zip le paquet zip de destination, ou null
    * @param config la configuration utilisée lors de la conversion
    * @param context le contexte de la conversion
    * @param requirements les contrôles des champs obligatoires
@@ -137,7 +131,7 @@ class Sedav23Converter {
    */
   static ArchiveTransferType convertToArchiveTransferType(
       ArchiveTransfer archiveTransfer,
-      FileSystem zipArchive,
+      ZipWriter zip,
       SedaConfig config,
       ConversionContext context,
       SedaRequirements requirements)
@@ -145,18 +139,18 @@ class Sedav23Converter {
     Validate.notNull(archiveTransfer, SipUtils.NOT_NULL, "archiveTransfer");
     Validate.notNull(config, SipUtils.NOT_NULL, "config");
 
-    Sedav23Converter converter = new Sedav23Converter(zipArchive, config, context, requirements);
+    Sedav23Converter converter = new Sedav23Converter(zip, config, context, requirements);
     ArchiveTransferType att = converter.toArchiveTransferType(archiveTransfer);
-    executeAndWait(converter, config);
+    ParallelTasks.runAll(converter.tasks, config.executor(), config.thread());
     return att;
   }
 
   /**
    * Convertit une archive en delivery SEDA v2.3. L'archive convertie est créée dans le paquet zip
-   * spécifié par le paramètre zipArchive.
+   * spécifié par le paramètre zip.
    *
    * @param archiveDeliveryRequestReply l'archive à convertir
-   * @param zipArchive le paquet zip de destination
+   * @param zip le paquet zip de destination
    * @param config la configuration utilisée lors de la conversion
    * @param context le contexte de la conversion
    * @param requirements les contrôles des champs obligatoires
@@ -166,7 +160,7 @@ class Sedav23Converter {
    */
   static ArchiveDeliveryRequestReplyType convertToArchiveDeliveryRequestReplyType(
       ArchiveDeliveryRequestReply archiveDeliveryRequestReply,
-      FileSystem zipArchive,
+      ZipWriter zip,
       SedaConfig config,
       ConversionContext context,
       SedaRequirements requirements)
@@ -174,29 +168,11 @@ class Sedav23Converter {
     Validate.notNull(archiveDeliveryRequestReply, SipUtils.NOT_NULL, "archiveTransfer");
     Validate.notNull(config, SipUtils.NOT_NULL, "config");
 
-    Sedav23Converter converter = new Sedav23Converter(zipArchive, config, context, requirements);
+    Sedav23Converter converter = new Sedav23Converter(zip, config, context, requirements);
     ArchiveDeliveryRequestReplyType del =
         converter.toArchiveDeliveryRequestReplyType(archiveDeliveryRequestReply);
-    executeAndWait(converter, config);
+    ParallelTasks.runAll(converter.tasks, config.executor(), config.thread());
     return del;
-  }
-
-  private static void executeAndWait(Sedav23Converter converter, SedaConfig config)
-      throws ExecutionException, InterruptedException {
-    if (!converter.tasks.isEmpty()) {
-      ExecutorService executor =
-          Executors.newFixedThreadPool(SipUtils.getPoolSize(config.thread()));
-      try {
-        // The conversion fails with its first task: the ones not started yet then ask for no binary
-        List<Future<Void>> futures = executor.invokeAll(SipUtils.skipAfterFailure(converter.tasks));
-        // Join all threads and throw an exception if one task has failed
-        for (Future<Void> future : futures) {
-          future.get();
-        }
-      } finally {
-        executor.shutdownNow();
-      }
-    }
   }
 
   private ArchiveTransferType toArchiveTransferType(ArchiveTransfer transfer) {
@@ -370,6 +346,8 @@ class Sedav23Converter {
       bdot.setFormatIdentification(
           toFormatIdentificationType(
               fmtId.getFormatId(), fmtId.getFormatName(), fmtId.getMimeType()));
+    } else if (!identifyFileFormat) {
+      bdot.setFormatIdentification(new FormatIdentificationType());
     }
 
     FileInfo fileInfo = bdo.getFileInfo();
@@ -378,7 +356,32 @@ class Sedav23Converter {
     }
 
     dogt.getBinaryDataObjectOrPhysicalDataObject().add(bdot);
-    tasks.add(new ZipTask(unit, pathSupplier, removePath, this.identifyFileFormat, bdot));
+    tasks.add(
+        new BinaryTask(
+            zip,
+            new BinaryTask.Source(unit, pathSupplier, removePath),
+            bdo.getDigestAlgorithm(),
+            bdot.getFormatIdentification() == null,
+            (path, digest) -> BinaryTask.entryName("Content", UUID.randomUUID(), path),
+            binary -> setBinary(bdot, binary)));
+  }
+
+  private void setBinary(BinaryDataObjectType bdot, BinaryTask.Binary binary) {
+    FileInfoType fileInfoType = bdot.getFileInfo();
+    if (fileInfoType != null && fileInfoType.getFilename() == null) {
+      fileInfoType.setFilename(binary.filename());
+    }
+    bdot.getMessageDigest().setValue(binary.hexDigest());
+    bdot.setSize(BigInteger.valueOf(binary.size()));
+    bdot.setUri(binary.uri());
+
+    if (bdot.getFormatIdentification() == null) {
+      BinaryTask.Format format = binary.format();
+      bdot.setFormatIdentification(
+          format == null
+              ? toFormatIdentificationType("Unknown", null, null)
+              : toFormatIdentificationType(format.puid(), format.name(), format.mimeType()));
+    }
   }
 
   private ArchiveUnitType toArchiveUnitType(ArchiveUnit unit, DataObjectPackageType dopt) {
@@ -1369,128 +1372,5 @@ class Sedav23Converter {
 
   private String incAndGetCounter() {
     return "ID" + idCounter.incrementAndGet();
-  }
-
-  private class ZipTask implements Callable<Void> {
-
-    private final ArchiveUnit unit;
-    private final Supplier<Path> pathSupplier;
-    private final boolean removePath;
-    private final BinaryDataObjectType bdot;
-    private final boolean identifyFileFormat;
-
-    /**
-     * Instantiates a new Zip task.
-     *
-     * @param unit the archive unit of the binary, used to report errors
-     * @param pathSupplier the supplier of the binary path, called when the task runs
-     * @param removePath whether the binary file is deleted once zipped
-     * @param identifyFileFormat whether the format of the binary file is identified
-     * @param bdot the bdot
-     */
-    public ZipTask(
-        ArchiveUnit unit,
-        Supplier<Path> pathSupplier,
-        boolean removePath,
-        boolean identifyFileFormat,
-        BinaryDataObjectType bdot) {
-      this.unit = unit;
-      this.pathSupplier = pathSupplier;
-      this.removePath = removePath;
-      this.identifyFileFormat = identifyFileFormat;
-      this.bdot = bdot;
-    }
-
-    private Path zip(Path binaryPath, String entryName) throws IOException {
-
-      Path docEntry = zipArchive.getPath("Content");
-      if (Files.notExists(docEntry)) {
-        try {
-          Files.createDirectories(docEntry);
-        } catch (FileAlreadyExistsException ex) {
-          LOGGER.warn("zip: ", ex);
-        }
-      }
-
-      Path zipEntry = docEntry.resolve(entryName);
-      try (OutputStream out = Files.newOutputStream(zipEntry, StandardOpenOption.CREATE_NEW)) {
-        Files.copy(binaryPath, out);
-      }
-
-      return zipEntry;
-    }
-
-    @Override
-    public Void call() {
-      MessageDigestBinaryObjectType mdbot = bdot.getMessageDigest();
-      Path binaryPath = null;
-
-      try {
-        binaryPath = pathSupplier.get();
-        String filename = binaryPath.getFileName().toString();
-
-        FileInfoType fileInfoType = bdot.getFileInfo();
-        if (fileInfoType != null && fileInfoType.getFilename() == null) {
-          fileInfoType.setFilename(filename);
-        }
-
-        // Compute Digest
-        String digest = SipUtils.digestHex(binaryPath, mdbot.getAlgorithm());
-        mdbot.setValue(digest);
-
-        final var sanitizedFileName = SipUtils.sanitizeFileName(filename);
-        final var binaryFileName = UUID.randomUUID() + "_" + sanitizedFileName;
-
-        // Add binary file to zip
-        if (zipArchive != null) {
-          Path zipEntry = zip(binaryPath, binaryFileName);
-          long size = (long) Files.getAttribute(zipEntry, "zip:size");
-          bdot.setSize(BigInteger.valueOf(size));
-          bdot.setUri(zipEntry.toString());
-        } else {
-          bdot.setSize(BigInteger.valueOf(Files.size(binaryPath)));
-          bdot.setUri("Content/" + binaryFileName);
-        }
-
-        FormatIdentificationType fit = bdot.getFormatIdentification();
-        if (fit == null || StringUtils.isBlank(fit.getFormatId())) {
-          processFileFormatIdentification(binaryPath);
-        }
-
-        if (removePath) Files.delete(binaryPath);
-      } catch (Exception ex) {
-        try {
-          if (removePath && binaryPath != null) Files.deleteIfExists(binaryPath);
-        } catch (IOException ioex) {
-          // Ignore
-        }
-        throw ConversionContext.failure("Fail to complete ZipTask for " + binaryPath, ex, unit);
-      }
-
-      // Void
-      return null;
-    }
-
-    private void processFileFormatIdentification(Path binaryPath) {
-      if (identifyFileFormat) {
-        String ext = FilenameUtils.getExtension(binaryPath.getFileName().toString());
-        List<IdentificationResult> results =
-            DroidUtils.matchBinarySignatures(binaryPath, ext, true);
-        if (results.isEmpty()) {
-          bdot.setFormatIdentification(toFormatIdentificationType("Unknown", null, null));
-        } else {
-          IdentificationResult r = results.get(0);
-          String name =
-              StringUtils.isAllBlank(r.getName(), r.getVersion())
-                  ? null
-                  : StringUtils.trim(r.getName() + " " + r.getVersion());
-          String mimeType = StringUtils.isBlank(r.getMimeType()) ? null : r.getMimeType();
-          bdot.setFormatIdentification(toFormatIdentificationType(r.getPuid(), name, mimeType));
-        }
-
-      } else {
-        bdot.setFormatIdentification(new FormatIdentificationType());
-      }
-    }
   }
 }

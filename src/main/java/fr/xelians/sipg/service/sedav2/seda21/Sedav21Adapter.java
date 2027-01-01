@@ -67,11 +67,10 @@ import fr.xelians.sipg.utils.ByteArrayInOutStream;
 import fr.xelians.sipg.utils.SipException;
 import fr.xelians.sipg.utils.SipUtils;
 import fr.xelians.sipg.utils.XmlSecurity;
+import fr.xelians.sipg.utils.ZipWriter;
 import jakarta.xml.bind.*;
 import jakarta.xml.bind.util.JAXBSource;
 import java.io.*;
-import java.nio.file.FileSystem;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.ExecutionException;
 import javax.xml.transform.Source;
@@ -141,11 +140,12 @@ public class Sedav21Adapter implements SedaAdapter {
 
     ConversionContext context = newContext(config);
     SedaUnitLocator locator = new SedaUnitLocator(context, LOGGER.isDebugEnabled());
-    try (FileSystem zipArchive = SipUtils.newZipFileSystem(zipPath, config.useMemory())) {
+    try (ZipWriter zip = ZipWriter.create(zipPath, config.useMemory(), config.storeCompressed())) {
       ArchiveTransferType transferType =
           Sedav21Converter.convertToArchiveTransferType(
-              transfer, zipArchive, config, context, new SedaRequirements(config.validate()));
-      doWrite(validator, config, zipArchive, transferType, locator);
+              transfer, zip, config, context, new SedaRequirements(config.validate()));
+      doWrite(validator, config, zip, transferType, locator);
+      zip.finish();
     } catch (IOException | JAXBException | SAXException | ExecutionException ex) {
       throw ConversionContext.failure(
           "Failed to write archive to " + zipPath, ex, locator.getArchiveUnit());
@@ -163,16 +163,12 @@ public class Sedav21Adapter implements SedaAdapter {
       SedaConfig config) {
     ConversionContext context = newContext(config);
     SedaUnitLocator locator = new SedaUnitLocator(context, LOGGER.isDebugEnabled());
-    try (FileSystem zipArchive = SipUtils.newZipFileSystem(zipPath, config.useMemory())) {
+    try (ZipWriter zip = ZipWriter.create(zipPath, config.useMemory(), config.storeCompressed())) {
       ArchiveDeliveryRequestReplyType requestReplyType =
           Sedav21Converter.convertToArchiveDeliveryRequestReplyType(
-              deliveryRequestReply,
-              zipArchive,
-              config,
-              context,
-              new SedaRequirements(config.validate()));
-      doWrite(validator, config, zipArchive, requestReplyType, locator);
-
+              deliveryRequestReply, zip, config, context, new SedaRequirements(config.validate()));
+      doWrite(validator, config, zip, requestReplyType, locator);
+      zip.finish();
     } catch (IOException | JAXBException | SAXException | ExecutionException ex) {
       throw ConversionContext.failure(
           "Failed to write archive to " + zipPath, ex, locator.getArchiveUnit());
@@ -185,12 +181,11 @@ public class Sedav21Adapter implements SedaAdapter {
   private static void doWrite(
       Validator validator,
       SedaConfig config,
-      FileSystem zipArchive,
+      ZipWriter zip,
       Object content,
       SedaUnitLocator locator)
       throws IOException, SAXException, JAXBException {
-    Path zipEntryPath = zipArchive.getPath("manifest.xml");
-    try (OutputStream os = Files.newOutputStream(zipEntryPath)) {
+    try (OutputStream os = zip.newEntry("manifest.xml")) {
 
       // Set External Validator
       if (validator != null) {

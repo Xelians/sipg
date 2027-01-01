@@ -19,6 +19,7 @@
 package fr.xelians.sipg.service.fntcv4;
 
 import fr.xelians.sipg.model.ArchiveTransfer;
+import fr.xelians.sipg.service.common.ParallelTasks;
 import fr.xelians.sipg.service.common.ProgressEvent;
 import fr.xelians.sipg.service.common.ProgressListener;
 import fr.xelians.sipg.service.common.ProgressState;
@@ -26,11 +27,11 @@ import fr.xelians.sipg.utils.ByteArrayInOutStream;
 import fr.xelians.sipg.utils.SipException;
 import fr.xelians.sipg.utils.SipUtils;
 import fr.xelians.sipg.utils.XmlSecurity;
+import fr.xelians.sipg.utils.ZipWriter;
 import jakarta.xml.bind.JAXBContext;
 import jakarta.xml.bind.JAXBException;
 import jakarta.xml.bind.Marshaller;
 import jakarta.xml.bind.util.JAXBSource;
-import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -42,6 +43,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.ExecutionException;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.ParserConfigurationException;
@@ -178,11 +180,9 @@ public class Fntcv4Service {
       throw new SipException(ex);
     }
 
-    try (FileSystem zipArchive = SipUtils.newZipFileSystem(zipPath, config.useMemory())) {
-      ArchiveTransferType att = Fntcv4Converter.convert(archive, zipArchive, config);
-      final Path zipEntryPath = zipArchive.getPath("manifest.xml");
-      try (OutputStream os = Files.newOutputStream(zipEntryPath);
-          BufferedOutputStream bos = new BufferedOutputStream(os, 4096)) {
+    try (ZipWriter zip = ZipWriter.create(zipPath, config.useMemory(), config.storeCompressed())) {
+      ArchiveTransferType att = Fntcv4Converter.convert(archive, zip, config);
+      try (OutputStream os = zip.newEntry("manifest.xml")) {
 
         // Set External Validator
         if (validator != null) {
@@ -199,11 +199,12 @@ public class Fntcv4Service {
           // hack...
           ByteArrayInOutStream baios = new ByteArrayInOutStream(1024);
           fntcMarshaller.marshal(att, baios);
-          SipUtils.formatXml(baios.getInputStream(), bos, config.indent());
+          SipUtils.formatXml(baios.getInputStream(), os, config.indent());
         } else {
-          fntcMarshaller.marshal(att, bos);
+          fntcMarshaller.marshal(att, os);
         }
       }
+      zip.finish();
     } catch (IOException | ExecutionException | JAXBException | SAXException ex) {
       throw new SipException("Unable to serialize archive " + zipPath, ex);
     } catch (InterruptedException ex) {
@@ -487,74 +488,8 @@ public class Fntcv4Service {
         updateListener(
             listener, id, ProgressState.SUCCESS, Fntcv4Step.MANIFEST_PARSE, "Manifest is parsed");
 
-        for (Fntcv4BinaryObject binaryObject : binaryObjects) {
-
-          // Check binaryPath exists
-          Path binaryPath = zipArchive.getPath(binaryObject.getUri());
-          if (Files.notExists(binaryPath) || Files.isDirectory(binaryPath)) {
-            String msg = binaryPath + " does not exist for " + zipPath;
-            updateListener(listener, id, ProgressState.FAIL, Fntcv4Step.BINARY_EXIST, msg);
-            throw new SipException(msg);
-          }
-          updateListener(
-              listener,
-              id,
-              ProgressState.SUCCESS,
-              Fntcv4Step.BINARY_EXIST,
-              "Binary object exists: " + binaryPath);
-
-          // Check binaryPath Directory is "Content"
-          Path parentPath = binaryPath.getParent();
-          if (!"Content".equals(parentPath.getFileName().toString())) {
-            String msg = binaryPath + " parent folder is not valid for " + zipPath;
-            updateListener(listener, id, ProgressState.FAIL, Fntcv4Step.BINARY_FOLDER, msg);
-            throw new SipException(msg);
-          }
-          updateListener(
-              listener,
-              id,
-              ProgressState.SUCCESS,
-              Fntcv4Step.BINARY_FOLDER,
-              "Binary object folder is valid");
-
-          // Check binaryPath size
-          if (config.checkSize()) {
-            if (Files.size(binaryPath) != binaryObject.getSize()) {
-              String msg = binaryPath + " size is not valid for " + zipPath;
-              updateListener(listener, id, ProgressState.FAIL, Fntcv4Step.BINARY_SIZE, msg);
-              throw new SipException(msg);
-            }
-            updateListener(
-                listener,
-                id,
-                ProgressState.SUCCESS,
-                Fntcv4Step.BINARY_SIZE,
-                "Binary object size is valid");
-          }
-
-          // Check binaryPath hash equals the given hash
-          if (config.checkDigest()) {
-            byte[] d = SipUtils.digest(binaryPath, binaryObject.getAlgorithm());
-            String digest =
-                Base64.getEncoder().encodeToString(d); // The hash is Base64 encoded in the XML
-
-            if (!digest.equals(binaryObject.getDigest())) {
-              String msg = binaryPath + " hash is not valid for " + zipPath;
-              updateListener(listener, id, ProgressState.FAIL, Fntcv4Step.BINARY_DIGEST, msg);
-              throw new SipException(msg);
-            }
-            updateListener(
-                listener,
-                id,
-                ProgressState.SUCCESS,
-                Fntcv4Step.BINARY_DIGEST,
-                "Binary object digest is valid");
-          }
-
-          // Check binaryPath Format. The Droid library does not support NIO FileSystem.
-        }
+        checkBinaries(zipArchive, zipPath, binaryObjects, config, listener, id);
       }
-
     } catch (IOException ex) {
       String msg = "Unable to open zip " + zipPath;
       updateListener(listener, id, ProgressState.FAIL, Fntcv4Step.ARCHIVE_UNZIP, msg);
@@ -562,6 +497,91 @@ public class Fntcv4Service {
     }
 
     updateListener(listener, id, ProgressState.SUCCESS, Fntcv4Step.COMPLETE, "Archive is valid");
+  }
+
+  private void checkBinaries(
+      FileSystem zipArchive,
+      Path zipPath,
+      List<Fntcv4BinaryObject> binaryObjects,
+      Fntcv4Config config,
+      ProgressListener<Fntcv4Step> listener,
+      String id)
+      throws IOException {
+    // The digests are computed in parallel, but checked and notified in the order of the manifest
+    try (ParallelTasks<byte[]> digests =
+        ParallelTasks.map(
+            config.checkDigest() ? binaryObjects : List.of(),
+            binary -> SipUtils.digest(zipArchive.getPath(binary.getUri()), binary.getAlgorithm()),
+            config.executor(),
+            config.thread())) {
+      for (int i = 0; i < binaryObjects.size(); i++) {
+        Fntcv4BinaryObject binaryObject = binaryObjects.get(i);
+
+        // Check binaryPath exists
+        Path binaryPath = zipArchive.getPath(binaryObject.getUri());
+        if (Files.notExists(binaryPath) || Files.isDirectory(binaryPath)) {
+          String msg = binaryPath + " does not exist for " + zipPath;
+          updateListener(listener, id, ProgressState.FAIL, Fntcv4Step.BINARY_EXIST, msg);
+          throw new SipException(msg);
+        }
+        updateListener(
+            listener,
+            id,
+            ProgressState.SUCCESS,
+            Fntcv4Step.BINARY_EXIST,
+            "Binary object exists: " + binaryPath);
+
+        // Check binaryPath Directory is "Content"
+        Path parentPath = binaryPath.getParent();
+        if (!"Content".equals(parentPath.getFileName().toString())) {
+          String msg = binaryPath + " parent folder is not valid for " + zipPath;
+          updateListener(listener, id, ProgressState.FAIL, Fntcv4Step.BINARY_FOLDER, msg);
+          throw new SipException(msg);
+        }
+        updateListener(
+            listener,
+            id,
+            ProgressState.SUCCESS,
+            Fntcv4Step.BINARY_FOLDER,
+            "Binary object folder is valid");
+
+        // Check binaryPath size
+        if (config.checkSize()) {
+          if (Files.size(binaryPath) != binaryObject.getSize()) {
+            String msg = binaryPath + " size is not valid for " + zipPath;
+            updateListener(listener, id, ProgressState.FAIL, Fntcv4Step.BINARY_SIZE, msg);
+            throw new SipException(msg);
+          }
+          updateListener(
+              listener,
+              id,
+              ProgressState.SUCCESS,
+              Fntcv4Step.BINARY_SIZE,
+              "Binary object size is valid");
+        }
+
+        // Check binaryPath hash equals the given hash
+        if (config.checkDigest()) {
+          byte[] d = digests.get(i);
+          String digest =
+              Base64.getEncoder().encodeToString(d); // The hash is Base64 encoded in the XML
+
+          if (!digest.equals(binaryObject.getDigest())) {
+            String msg = binaryPath + " hash is not valid for " + zipPath;
+            updateListener(listener, id, ProgressState.FAIL, Fntcv4Step.BINARY_DIGEST, msg);
+            throw new SipException(msg);
+          }
+          updateListener(
+              listener,
+              id,
+              ProgressState.SUCCESS,
+              Fntcv4Step.BINARY_DIGEST,
+              "Binary object digest is valid");
+        }
+
+        // Check binaryPath Format. The Droid library does not support NIO FileSystem.
+      }
+    }
   }
 
   private void updateListener(

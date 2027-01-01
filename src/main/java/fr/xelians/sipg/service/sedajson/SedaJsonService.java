@@ -28,12 +28,14 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import fr.xelians.sipg.model.ArchiveTransfer;
 import fr.xelians.sipg.service.common.ConversionContext;
+import fr.xelians.sipg.service.common.ParallelTasks;
 import fr.xelians.sipg.service.common.ProgressEvent;
 import fr.xelians.sipg.service.common.ProgressListener;
 import fr.xelians.sipg.service.common.ProgressState;
 import fr.xelians.sipg.utils.ByteArrayInOutStream;
 import fr.xelians.sipg.utils.SipException;
 import fr.xelians.sipg.utils.SipUtils;
+import fr.xelians.sipg.utils.ZipWriter;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -45,6 +47,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.ExecutionException;
 import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.Validate;
@@ -109,16 +112,16 @@ public class SedaJsonService {
       throw new SipException("Unable to delete file " + zipPath, ex);
     }
 
-    try (FileSystem zipArchive = SipUtils.newZipFileSystem(zipPath, config.useMemory())) {
-      ObjectNode manifest = SedaJsonConverter.convert(archive, zipArchive, config);
-      Path manifestPath = zipArchive.getPath(SedaJsonKeys.MANIFEST_JSON);
-      if (config.validate()) {
-        Files.write(manifestPath, serialize(manifest, config));
-      } else {
-        try (OutputStream os = Files.newOutputStream(manifestPath)) {
+    try (ZipWriter zip = ZipWriter.create(zipPath, config.useMemory(), config.storeCompressed())) {
+      ObjectNode manifest = SedaJsonConverter.convert(archive, zip, config);
+      try (OutputStream os = zip.newEntry(SedaJsonKeys.MANIFEST_JSON)) {
+        if (config.validate()) {
+          os.write(serialize(manifest, config));
+        } else {
           getWriter(config).writeValue(os, manifest);
         }
       }
+      zip.finish();
     } catch (IOException ex) {
       throw new SipException("Unable to write archive to " + zipPath, ex);
     } catch (ExecutionException ex) {
@@ -359,56 +362,7 @@ public class SedaJsonService {
         }
         updateListener(listener, id, SUCCESS, SedaJsonStep.MANIFEST_PARSE, "Manifest is parsed");
 
-        for (SedaJsonBinaryObject binaryObject : binaryObjects) {
-
-          // Check binaryPath exists
-          Path binaryPath = zipArchive.getPath(binaryObject.uri());
-          if (Files.notExists(binaryPath) || Files.isDirectory(binaryPath)) {
-            String msg = "Binary object does not exist: " + zipPath + "!" + binaryPath;
-            updateListener(listener, id, FAIL, SedaJsonStep.BINARY_EXIST, msg);
-            throw new SipException(msg);
-          }
-          updateListener(
-              listener,
-              id,
-              SUCCESS,
-              SedaJsonStep.BINARY_EXIST,
-              "Binary object exists: " + binaryPath);
-
-          // Check binaryPath Directory is "content"
-          Path parentPath = binaryPath.getParent();
-          if (parentPath == null
-              || !SedaJsonKeys.CONTENT_DIR.equals(parentPath.getFileName().toString())) {
-            String msg = "Binary object folder is not valid: " + zipPath + "!" + binaryPath;
-            updateListener(listener, id, FAIL, SedaJsonStep.BINARY_FOLDER, msg);
-            throw new SipException(msg);
-          }
-          updateListener(
-              listener, id, SUCCESS, SedaJsonStep.BINARY_FOLDER, "Binary object folder is valid");
-
-          // Check binaryPath size
-          if (config.checkSize()) {
-            if (Files.size(binaryPath) != binaryObject.size()) {
-              String msg = "Binary object size is not valid: " + zipPath + "!" + binaryPath;
-              updateListener(listener, id, FAIL, SedaJsonStep.BINARY_SIZE, msg);
-              throw new SipException(msg);
-            }
-            updateListener(
-                listener, id, SUCCESS, SedaJsonStep.BINARY_SIZE, "Binary object size is valid");
-          }
-
-          // Check binaryPath hash equals the given hash
-          if (config.checkDigest()) {
-            String digest = SipUtils.digestHex(binaryPath, binaryObject.algorithm());
-            if (!digest.equals(binaryObject.digest())) {
-              String msg = "Binary object digest is not valid: " + zipPath + "!" + binaryPath;
-              updateListener(listener, id, FAIL, SedaJsonStep.BINARY_DIGEST, msg);
-              throw new SipException(msg);
-            }
-            updateListener(
-                listener, id, SUCCESS, SedaJsonStep.BINARY_DIGEST, "Binary object digest is valid");
-          }
-        }
+        checkBinaries(zipArchive, zipPath, binaryObjects, config, listener, id);
       }
     } catch (IOException ex) {
       String msg = "Unable to open: " + zipPath;
@@ -417,6 +371,75 @@ public class SedaJsonService {
     }
 
     updateListener(listener, id, SUCCESS, SedaJsonStep.COMPLETE, "Archive is valid");
+  }
+
+  private void checkBinaries(
+      FileSystem zipArchive,
+      Path zipPath,
+      List<SedaJsonBinaryObject> binaryObjects,
+      SedaJsonConfig config,
+      ProgressListener<SedaJsonStep> listener,
+      String id)
+      throws IOException {
+    // The digests are computed in parallel, but checked and notified in the order of the manifest
+    try (ParallelTasks<String> digests =
+        ParallelTasks.map(
+            config.checkDigest() ? binaryObjects : List.of(),
+            binary -> SipUtils.digestHex(zipArchive.getPath(binary.uri()), binary.algorithm()),
+            config.executor(),
+            config.thread())) {
+      for (int i = 0; i < binaryObjects.size(); i++) {
+        SedaJsonBinaryObject binaryObject = binaryObjects.get(i);
+
+        // Check binaryPath exists
+        Path binaryPath = zipArchive.getPath(binaryObject.uri());
+        if (Files.notExists(binaryPath) || Files.isDirectory(binaryPath)) {
+          String msg = "Binary object does not exist: " + zipPath + "!" + binaryPath;
+          updateListener(listener, id, FAIL, SedaJsonStep.BINARY_EXIST, msg);
+          throw new SipException(msg);
+        }
+        updateListener(
+            listener,
+            id,
+            SUCCESS,
+            SedaJsonStep.BINARY_EXIST,
+            "Binary object exists: " + binaryPath);
+
+        // Check binaryPath Directory is "content"
+        Path parentPath = binaryPath.getParent();
+        if (parentPath == null
+            || !SedaJsonKeys.CONTENT_DIR.equals(parentPath.getFileName().toString())) {
+          String msg = "Binary object folder is not valid: " + zipPath + "!" + binaryPath;
+          updateListener(listener, id, FAIL, SedaJsonStep.BINARY_FOLDER, msg);
+          throw new SipException(msg);
+        }
+        updateListener(
+            listener, id, SUCCESS, SedaJsonStep.BINARY_FOLDER, "Binary object folder is valid");
+
+        // Check binaryPath size
+        if (config.checkSize()) {
+          if (Files.size(binaryPath) != binaryObject.size()) {
+            String msg = "Binary object size is not valid: " + zipPath + "!" + binaryPath;
+            updateListener(listener, id, FAIL, SedaJsonStep.BINARY_SIZE, msg);
+            throw new SipException(msg);
+          }
+          updateListener(
+              listener, id, SUCCESS, SedaJsonStep.BINARY_SIZE, "Binary object size is valid");
+        }
+
+        // Check binaryPath hash equals the given hash
+        if (config.checkDigest()) {
+          String digest = digests.get(i);
+          if (!digest.equals(binaryObject.digest())) {
+            String msg = "Binary object digest is not valid: " + zipPath + "!" + binaryPath;
+            updateListener(listener, id, FAIL, SedaJsonStep.BINARY_DIGEST, msg);
+            throw new SipException(msg);
+          }
+          updateListener(
+              listener, id, SUCCESS, SedaJsonStep.BINARY_DIGEST, "Binary object digest is valid");
+        }
+      }
+    }
   }
 
   private void updateListener(

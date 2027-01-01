@@ -18,6 +18,8 @@
  */
 package fr.xelians.sipg.service.fntcv4;
 
+import java.util.concurrent.Executor;
+
 /**
  * La classe Fntcv4Config représente la configuration utilisée lors de la sérialisation d'une
  * archive au format FNTC v4. Les valeurs par défaut sont définies dans la classe
@@ -35,10 +37,50 @@ public record Fntcv4Config(
     boolean checkBinary,
     boolean checkSize,
     boolean checkDigest,
-    boolean useMemory) {
+    boolean useMemory,
+    boolean storeCompressed,
+    Executor executor) {
 
   /** The constant DEFAULT. */
   public static final Fntcv4Config DEFAULT = Fntcv4ConfigBuilder.builder().build();
+
+  /**
+   * Instancie une configuration qui stocke tels quels les fichiers déjà compressés, et crée les
+   * threads nécessaires.
+   *
+   * @param validate voir Fntcv4Config
+   * @param format voir Fntcv4Config
+   * @param indent voir Fntcv4Config
+   * @param thread voir Fntcv4Config
+   * @param strict voir Fntcv4Config
+   * @param checkBinary voir Fntcv4Config
+   * @param checkSize voir Fntcv4Config
+   * @param checkDigest voir Fntcv4Config
+   * @param useMemory voir Fntcv4Config
+   */
+  public Fntcv4Config(
+      boolean validate,
+      boolean format,
+      int indent,
+      int thread,
+      boolean strict,
+      boolean checkBinary,
+      boolean checkSize,
+      boolean checkDigest,
+      boolean useMemory) {
+    this(
+        validate,
+        format,
+        indent,
+        thread,
+        strict,
+        checkBinary,
+        checkSize,
+        checkDigest,
+        useMemory,
+        true,
+        null);
+  }
 
   /**
    * Instancie la classe.
@@ -46,12 +88,15 @@ public record Fntcv4Config(
    * @param validate spécifie si une validation doit être réalisée lors de la conversion
    * @param format spécifie si le fichier de description doit être formaté (pretty-print)
    * @param indent spécifie la valeur de l'indentation lors du formatage
-   * @param thread spécifie le nombre de threads à utiliser lors de la conversion
+   * @param thread spécifie le nombre de threads de la conversion et de la validation
    * @param strict spécifie si la conversion doit être stricte
    * @param checkBinary spécifie si la validation vérifie les objets binaires
    * @param checkSize spécifie si la validation la taille des objets binaires
    * @param checkDigest spécifie si la validation vérifie l'empreinte des objets binaires
-   * @param useMemory spécifie si la génération du sip utilise la mémoire ou le disque
+   * @param useMemory spécifie si la génération du sip utilise davantage de mémoire
+   * @param storeCompressed spécifie si les fichiers déjà compressés sont stockés tels quels dans le
+   *     sip
+   * @param executor spécifie l'exécuteur des tâches, ou null pour créer les threads nécessaires
    */
   public Fntcv4Config {}
 
@@ -145,6 +190,26 @@ public record Fntcv4Config(
     return useMemory;
   }
 
+  /**
+   * Indique si les fichiers déjà compressés sont stockés tels quels dans le sip.
+   *
+   * @return si les fichiers déjà compressés sont stockés tels quels
+   */
+  @Override
+  public boolean storeCompressed() {
+    return storeCompressed;
+  }
+
+  /**
+   * Indique l'exécuteur des tâches.
+   *
+   * @return l'exécuteur des tâches, ou null si les threads nécessaires sont créés
+   */
+  @Override
+  public Executor executor() {
+    return executor;
+  }
+
   @Override
   public String toString() {
     return "Fntcv4Config{"
@@ -166,6 +231,10 @@ public record Fntcv4Config(
         + checkDigest
         + ", useMemory="
         + useMemory
+        + ", storeCompressed="
+        + storeCompressed
+        + ", executor="
+        + executor
         + '}';
   }
 }
