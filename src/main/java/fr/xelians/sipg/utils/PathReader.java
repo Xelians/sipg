@@ -29,30 +29,31 @@ import net.byteseek.io.reader.cache.TopAndTailFixedLengthCache;
 import net.byteseek.io.reader.windows.SoftWindow;
 import net.byteseek.io.reader.windows.SoftWindowRecovery;
 import net.byteseek.io.reader.windows.Window;
+import org.apache.commons.io.IOUtils;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Gives byteseek, hence DROID, the content of a path of any file system. The reader of byteseek
- * only opens a {@link java.io.File}, and reads smaller blocks, which is slower on large files.
+ * Gives byteseek, hence DROID, the content of a path of any file system, where the reader of
+ * byteseek only opens a {@link java.io.File}.
  *
  * <p>As that reader, it is not thread-safe.
  */
 final class PathReader extends AbstractReader implements SoftWindowRecovery {
 
-  // Above, the gain is negligible
+  // Four times that of DROID, which is faster on large files. Above, the gain is negligible
   static final int WINDOW_SIZE = 16 * 1024;
 
   // Same as DROID: the start and the end of the file, which most signatures look at, are kept
-  private static final long KEPT_LENGTH = 8L * 1024 * 1024;
+  static final long KEPT_LENGTH = 8L * 1024 * 1024;
 
   private final SeekableByteChannel channel;
   private final long length;
+  private boolean closed;
 
-  PathReader(Path path) throws IOException {
-    this(path, Files.size(path));
-  }
+  // DROID ignores the error of a read, and goes on as if nothing matched
+  private @Nullable IOException failure;
 
-  private PathReader(Path path, long length) throws IOException {
+  PathReader(Path path, long length) throws IOException {
     super(WINDOW_SIZE, new TopAndTailFixedLengthCache(length, KEPT_LENGTH));
     this.length = length;
     this.channel = Files.newByteChannel(path);
@@ -76,20 +77,35 @@ final class PathReader extends AbstractReader implements SoftWindowRecovery {
   }
 
   private byte[] read(long start) throws IOException {
-    ByteBuffer buffer = ByteBuffer.allocate((int) Math.clamp(length - start, 0, WINDOW_SIZE));
-    channel.position(start);
-    while (buffer.hasRemaining() && channel.read(buffer) >= 0) {
-      // A channel may read less than asked
+    ByteBuffer buffer = ByteBuffer.allocate(Math.clamp(length - start, 0, WINDOW_SIZE));
+    try {
+      channel.position(start);
+      IOUtils.read(channel, buffer);
+    } catch (IOException ex) {
+      // DROID may close the reader of a damaged container, then read it again
+      if (!closed) {
+        failure = ex;
+      }
+      throw ex;
     }
     return buffer.hasRemaining()
         ? Arrays.copyOf(buffer.array(), buffer.position())
         : buffer.array();
   }
 
+  /**
+   * Closes the reader.
+   *
+   * @throws IOException also if a read failed, in which case what was found is not reliable
+   */
   @Override
   public void close() throws IOException {
+    closed = true;
     try (channel) {
       super.close();
+    }
+    if (failure != null) {
+      throw new IOException("A read failed", failure);
     }
   }
 }

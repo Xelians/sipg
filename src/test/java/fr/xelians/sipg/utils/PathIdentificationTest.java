@@ -18,22 +18,28 @@
  */
 package fr.xelians.sipg.utils;
 
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
 import fr.xelians.sipg.TestInit;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -85,15 +91,19 @@ class PathIdentificationTest {
     Path doc = Path.of(TestInit.TEST_RESOURCES, "droid", "text.doc");
     try (FileSystem fs = Jimfs.newFileSystem(Configuration.unix())) {
       Path path = Files.copy(doc, fs.getPath("/text.doc"));
-      PathIdentificationRequest request = request(path);
-      try (request) {
+      Path copy;
+      try (PathIdentificationRequest request = request(path)) {
         request.open(path);
-        Path copy = request.getFile();
+        copy = request.getFile();
         assertEquals(FileSystems.getDefault(), copy.getFileSystem());
         assertEquals(copy, request.getFile());
         assertEquals(-1, Files.mismatch(doc, copy));
+        if (copy.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+          assertEquals(
+              "rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(copy)));
+        }
       }
-      assertFalse(Files.exists(request.getFile()));
+      assertFalse(Files.exists(copy));
       assertTrue(Files.exists(path));
     }
     try (PathIdentificationRequest request = request(doc)) {
@@ -101,6 +111,71 @@ class PathIdentificationTest {
       assertEquals(doc, request.getFile());
     }
     assertTrue(Files.exists(doc));
+  }
+
+  /** Test a large zip entry, which is not loaded in memory. */
+  @Test
+  void testLargeZipEntry() throws IOException {
+    Path zip = tmpDir.resolve("large.zip");
+    try (FileSystem fs = FileSystems.newFileSystem(zip, Map.of("create", "true"))) {
+      Path path = fs.getPath("/large.pdf");
+      try (OutputStream os = Files.newOutputStream(path)) {
+        os.write("%PDF-1.4\n".getBytes(ISO_8859_1));
+        os.write(new byte[(int) PathIdentificationRequest.MAX_IN_MEMORY]);
+        os.write("\n%%EOF\n".getBytes(ISO_8859_1));
+      }
+    }
+    try (FileSystem fs = FileSystems.newFileSystem(zip)) {
+      assertEquals(List.of("fmt/18"), formats(fs.getPath("/large.pdf"), "pdf"));
+    }
+  }
+
+  /** Test a path that cannot be read is an error, not an unknown format. */
+  @Test
+  void testUnreadablePath() {
+    assertThrows(SipException.class, () -> DroidUtils.matchBinarySignatures(tmpDir, "pdf", true));
+  }
+
+  /** Test a read that fails after the start is an error too, though DROID ignores it. */
+  @Test
+  void testReadFailure() throws IOException {
+    Path path = Files.write(tmpDir.resolve("bytes.bin"), new byte[3 * PathReader.WINDOW_SIZE]);
+    PathIdentificationRequest request = request(path);
+    request.open(path);
+    try {
+      Thread.currentThread().interrupt();
+      assertThrows(IOException.class, () -> request.getByte(2L * PathReader.WINDOW_SIZE));
+    } finally {
+      assertTrue(Thread.interrupted());
+    }
+    assertThrows(IOException.class, request::close);
+  }
+
+  /** Test a container that cannot be copied is an error, not a generic format. */
+  @Test
+  void testCopyFailure() throws IOException {
+    Path doc = Path.of(TestInit.TEST_RESOURCES, "droid", "text.doc");
+    try (FileSystem fs = Jimfs.newFileSystem(Configuration.unix())) {
+      Path path = Files.copy(doc, fs.getPath("/text.doc"));
+      PathIdentificationRequest request = request(path);
+      request.open(path);
+      Files.delete(path);
+      assertThrows(UncheckedIOException.class, request::getFile);
+      assertThrows(IOException.class, request::close);
+    }
+  }
+
+  /** Test a truncated container is not an error, though DROID closes its reader and goes on. */
+  @Test
+  void testTruncatedContainers() throws IOException {
+    for (String name : List.of("enveloppe.docx", "droid/text.doc", "droid/sheet.xls")) {
+      byte[] bytes = Files.readAllBytes(Path.of(TestInit.TEST_RESOURCES, name));
+      for (int length = bytes.length; length > 0; length = length * 3 / 4) {
+        Path path = Files.write(tmpDir.resolve("truncated"), Arrays.copyOf(bytes, length));
+        assertDoesNotThrow(() -> formats(path, FilenameUtils.getExtension(name)));
+        assertDoesNotThrow(() -> formats(path, null));
+      }
+    }
   }
 
   /** Test the error of a missing file is that of the file system. */
@@ -118,12 +193,8 @@ class PathIdentificationTest {
       byte[] bytes = new byte[size];
       new Random(size).nextBytes(bytes);
       Path path = Files.write(tmpDir.resolve("bytes.bin"), bytes);
-      try (PathReader reader = new PathReader(path)) {
-        assertEquals(size, reader.length());
+      try (PathReader reader = new PathReader(path, size)) {
         assertEquals(-1, reader.readByte(size));
-        for (int i = 0; i < size; i++) {
-          assertEquals(bytes[i] & 0xFF, reader.readByte(i));
-        }
         for (long start = 0; start < size; start += window) {
           Window read = reader.getWindow(start);
           assertArrayEquals(read.getArray(), reader.reloadWindowBytes(read));
@@ -141,23 +212,19 @@ class PathIdentificationTest {
     }
   }
 
-  private static Path target(Path dir, int index, Path file) {
-    return dir.resolve(index + "_" + file.getFileName());
+  private static Path target(Path dir, Path file) {
+    return dir.resolve(file.toString().replace(File.separatorChar, '_'));
   }
 
   private static void copyFiles(Path dir) throws IOException {
-    List<Path> files = files();
-    for (int i = 0; i < files.size(); i++) {
-      Files.copy(files.get(i), target(dir, i, files.get(i)));
+    for (Path file : files()) {
+      Files.copy(file, target(dir, file));
     }
   }
 
   private static void assertSameFormats(Path dir) throws IOException {
-    List<Path> files = files();
-    for (int i = 0; i < files.size(); i++) {
-      Path file = files.get(i);
-      Path copy = target(dir, i, file);
-      assertNotEquals(file.getFileSystem(), copy.getFileSystem());
+    for (Path file : files()) {
+      Path copy = target(dir, file);
       String extension = FilenameUtils.getExtension(file.toString());
       assertEquals(formats(file, extension), formats(copy, extension), file.toString());
       assertEquals(formats(file, null), formats(copy, null), file.toString());

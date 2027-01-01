@@ -149,7 +149,8 @@ public final class DroidUtils {
       if (StringUtils.isNotBlank(extension)) {
         SignaturePrefilter prefilter = prefilters.get(extension.toUpperCase());
         if (prefilter != null) {
-          results = matchBinarySignatures(request, prefilter.scan(path)).getResults();
+          results =
+              matchBinarySignatures(request, prefilter.scan(request.getSource())).getResults();
         }
       }
 
