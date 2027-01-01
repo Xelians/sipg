@@ -58,6 +58,11 @@ final class PathIdentificationRequest extends FileSystemIdentificationRequest {
     getWindowReader().getWindow(0);
   }
 
+  /** To be called once the signatures are matched, before the file is read as a container. */
+  void prepareContainer() {
+    ((PathReader) getWindowReader()).setStrict();
+  }
+
   /** What is read: the path, or its copy. */
   Path getSource() {
     return source;

@@ -18,6 +18,7 @@
  */
 package fr.xelians.sipg.utils;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
@@ -49,6 +50,7 @@ final class PathReader extends AbstractReader implements SoftWindowRecovery {
   private final SeekableByteChannel channel;
   private final long length;
   private boolean closed;
+  private boolean strict;
 
   // DROID ignores the error of a read, and goes on as if nothing matched
   private @Nullable IOException failure;
@@ -62,6 +64,23 @@ final class PathReader extends AbstractReader implements SoftWindowRecovery {
   @Override
   public long length() {
     return length;
+  }
+
+  /**
+   * Makes the lack of bytes before the end of the file an error. A signature may look at a position
+   * out of the file, but the zip library of DROID asks for it again forever.
+   */
+  void setStrict() {
+    strict = true;
+  }
+
+  @Override
+  public @Nullable Window getWindow(long position) throws IOException {
+    Window window = super.getWindow(position);
+    if (window == null && strict && position < length) {
+      throw new EOFException("No bytes at position " + position);
+    }
+    return window;
   }
 
   @Override

@@ -184,7 +184,7 @@ public final class DroidUtils {
   // A container (zip, ole2) only gets its specific format (docx, xlsx, odt...) from the container
   // signatures, which DROID runs on the generic formats found by the binary signatures.
   private static List<IdentificationResult> matchContainerSignatures(
-      IdentificationRequest<?> request,
+      PathIdentificationRequest request,
       List<IdentificationResult> results,
       BinarySignatureIdentifier bsi) {
 
@@ -193,6 +193,7 @@ public final class DroidUtils {
       return results;
     }
 
+    request.prepareContainer();
     List<IdentificationResult> containerResults;
     try {
       containerResults =
