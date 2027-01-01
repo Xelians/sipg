@@ -27,20 +27,17 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import fr.xelians.sipg.model.*;
+import fr.xelians.sipg.service.common.BinaryTask;
 import fr.xelians.sipg.service.common.ConversionContext;
-import fr.xelians.sipg.utils.DroidUtils;
+import fr.xelians.sipg.service.common.ParallelTasks;
 import fr.xelians.sipg.utils.SipException;
 import fr.xelians.sipg.utils.SipUtils;
 import fr.xelians.sipg.utils.XmlSecurity;
+import fr.xelians.sipg.utils.ZipWriter;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.io.StringReader;
 import java.math.BigInteger;
-import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.FileSystem;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -50,25 +47,18 @@ import java.util.Objects;
 import java.util.TreeMap;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
-import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.w3c.dom.NamedNodeMap;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
-import uk.gov.nationalarchives.droid.core.interfaces.IdentificationResult;
 
 /**
  * La classe SedaJsonConverter contient les informations et fonctions nécessaires à la conversion
@@ -83,7 +73,6 @@ import uk.gov.nationalarchives.droid.core.interfaces.IdentificationResult;
  */
 class SedaJsonConverter {
 
-  private static final Logger LOGGER = LoggerFactory.getLogger(SedaJsonConverter.class);
   private static final JsonNodeFactory NF = JsonNodeFactory.instance;
 
   private final List<Callable<Void>> tasks = new ArrayList<>();
@@ -92,7 +81,7 @@ class SedaJsonConverter {
   private final AtomicInteger bdoCounter = new AtomicInteger();
   private final AtomicInteger pdoCounter = new AtomicInteger();
   private final DocumentBuilder documentBuilder;
-  private final FileSystem zipArchive;
+  private final ZipWriter zip;
   private final ConversionContext context;
   private final Map<ArchiveUnit, ObjectNode> unitNodes = new HashMap<>();
   // Actions qui ont besoin des empreintes calculées par les tâches de zip
@@ -101,8 +90,8 @@ class SedaJsonConverter {
   private final boolean xmlId;
   private final boolean writeSigningExtended;
 
-  private SedaJsonConverter(FileSystem zipArchive, SedaJsonConfig config) {
-    this.zipArchive = zipArchive;
+  private SedaJsonConverter(ZipWriter zip, SedaJsonConfig config) {
+    this.zip = zip;
     this.context = new ConversionContext(config.strict(), config.omissionListener());
     this.identifyFileFormat = config.identifyFileFormat();
     this.xmlId = config.xmlId();
@@ -134,45 +123,25 @@ class SedaJsonConverter {
 
   /**
    * Convertit une archive en manifeste SEDA JSON. Les objets binaires de l'archive convertie sont
-   * créés dans le paquet zip spécifié par le paramètre zipArchive.
+   * créés dans le paquet zip spécifié par le paramètre zip.
    *
    * @param archiveTransfer l'archive à convertir
-   * @param zipArchive le paquet zip de destination
+   * @param zip le paquet zip de destination
    * @param config la configuration utilisée lors de la conversion
    * @return le manifeste SEDA JSON
    * @throws ExecutionException the execution exception
    * @throws InterruptedException the interrupted exception
    */
-  static ObjectNode convert(
-      ArchiveTransfer archiveTransfer, FileSystem zipArchive, SedaJsonConfig config)
+  static ObjectNode convert(ArchiveTransfer archiveTransfer, ZipWriter zip, SedaJsonConfig config)
       throws ExecutionException, InterruptedException {
     Validate.notNull(archiveTransfer, SipUtils.NOT_NULL, "archiveTransfer");
     Validate.notNull(config, SipUtils.NOT_NULL, "config");
 
-    SedaJsonConverter converter = new SedaJsonConverter(zipArchive, config);
+    SedaJsonConverter converter = new SedaJsonConverter(zip, config);
     ObjectNode manifest = converter.toManifest(archiveTransfer);
-    executeAndWait(converter, config);
+    ParallelTasks.runAll(converter.tasks, config.executor(), config.thread());
     converter.digestProcessors.forEach(Runnable::run);
     return manifest;
-  }
-
-  private static void executeAndWait(SedaJsonConverter converter, SedaJsonConfig config)
-      throws ExecutionException, InterruptedException {
-    if (!converter.tasks.isEmpty()) {
-      ExecutorService executor =
-          Executors.newFixedThreadPool(SipUtils.getPoolSize(config.thread()));
-      try {
-        // La conversion échoue avec sa première tâche : celles qui n'ont pas démarré ne demandent
-        // alors plus de binaire
-        List<Future<Void>> futures = executor.invokeAll(SipUtils.skipAfterFailure(converter.tasks));
-        // Join all threads and throw an exception if one task has failed
-        for (Future<Void> future : futures) {
-          future.get();
-        }
-      } finally {
-        executor.shutdownNow();
-      }
-    }
   }
 
   private ObjectNode toManifest(ArchiveTransfer transfer) {
@@ -1064,9 +1033,40 @@ class SedaJsonConverter {
               info.put(LAST_MODIFIED, SipUtils.toIsoDateTime(e, fileInfo.getOffsetLastModified())));
     }
 
+    int binaryId = idCounter.incrementAndGet();
+    JsonNode format = node.get(FORMAT_IDENTIFICATION);
+    boolean identify = identifyFileFormat && format != null && format.isEmpty();
     tasks.add(
-        new JsonZipTask(
-            unit, pathSupplier, idCounter.incrementAndGet(), removePath, identifyFileFormat, node));
+        new BinaryTask(
+            zip,
+            new BinaryTask.Source(unit, pathSupplier, removePath),
+            bdo.getDigestAlgorithm(),
+            identify,
+            (path, hash) -> BinaryTask.entryName(CONTENT_DIR, binaryId, path),
+            binary -> setBinary(node, binary, identify)));
+  }
+
+  private static void setBinary(ObjectNode node, BinaryTask.Binary binary, boolean identified) {
+    node.put(URI, binary.uri());
+    node.put(SIZE, binary.size());
+    ((ObjectNode) node.get(MESSAGE_DIGEST)).put(VALUE, binary.hexDigest());
+
+    ObjectNode info = (ObjectNode) node.get(FILE_INFO);
+    if (info != null && info.get(FILENAME).asText().isEmpty()) {
+      info.put(FILENAME, binary.filename());
+    }
+
+    if (identified) {
+      ObjectNode formatNode = (ObjectNode) node.get(FORMAT_IDENTIFICATION);
+      BinaryTask.Format format = binary.format();
+      if (format == null) {
+        formatNode.put(FORMAT_ID, "Unknown");
+      } else {
+        formatNode.put(FORMAT_ID, format.puid());
+        ifNotNull(format.name(), e -> formatNode.put(FORMAT_LITTERAL, e));
+        ifNotNull(format.mimeType(), e -> formatNode.put(MIME_TYPE, e));
+      }
+    }
   }
 
   private void reject(String element, String what) {
@@ -1084,112 +1084,5 @@ class SedaJsonConverter {
       builder.append(part.charAt(0)).append(part.substring(1).toLowerCase());
     }
     return builder.toString();
-  }
-
-  private class JsonZipTask implements Callable<Void> {
-
-    private final ArchiveUnit unit;
-    private final Supplier<Path> pathSupplier;
-    private final int binaryId;
-    private final boolean removePath;
-    private final boolean identifyFileFormat;
-    private final ObjectNode node;
-
-    JsonZipTask(
-        ArchiveUnit unit,
-        Supplier<Path> pathSupplier,
-        int binaryId,
-        boolean removePath,
-        boolean identifyFileFormat,
-        ObjectNode node) {
-      this.unit = unit;
-      this.pathSupplier = pathSupplier;
-      this.binaryId = binaryId;
-      this.removePath = removePath;
-      this.identifyFileFormat = identifyFileFormat;
-      this.node = node;
-    }
-
-    private Path zip(Path binaryPath, String entryName) throws IOException {
-      Path docEntry = zipArchive.getPath(CONTENT_DIR);
-      if (Files.notExists(docEntry)) {
-        try {
-          Files.createDirectories(docEntry);
-        } catch (FileAlreadyExistsException ex) {
-          LOGGER.warn("zip: ", ex);
-        }
-      }
-
-      Path zipEntry = docEntry.resolve(entryName);
-      try (OutputStream out = Files.newOutputStream(zipEntry, StandardOpenOption.CREATE_NEW)) {
-        Files.copy(binaryPath, out);
-      }
-      return zipEntry;
-    }
-
-    @Override
-    public Void call() {
-      Path binaryPath = null;
-      try {
-        binaryPath = pathSupplier.get();
-
-        String filename = binaryPath.getFileName().toString();
-        String binaryFileName = binaryId + "_" + SipUtils.sanitizeFileName(filename);
-        node.put(URI, CONTENT_DIR + "/" + binaryFileName);
-
-        ObjectNode info = (ObjectNode) node.get(FILE_INFO);
-        if (info != null && info.get(FILENAME).asText().isEmpty()) {
-          info.put(FILENAME, filename);
-        }
-
-        // Compute Digest
-        ObjectNode digest = (ObjectNode) node.get(MESSAGE_DIGEST);
-        digest.put(VALUE, SipUtils.digestHex(binaryPath, digest.get(ALGORITHM).asText()));
-
-        processFileFormatIdentification(binaryPath);
-
-        // Add binary file to zip
-        if (zipArchive != null) {
-          Path zipEntry = zip(binaryPath, binaryFileName);
-          long size = (long) Files.getAttribute(zipEntry, "zip:size");
-          node.put(SIZE, size);
-        } else {
-          node.put(SIZE, Files.size(binaryPath));
-        }
-
-        if (removePath) Files.delete(binaryPath);
-      } catch (Exception ex) {
-        try {
-          if (removePath && binaryPath != null) Files.deleteIfExists(binaryPath);
-        } catch (IOException ioex) {
-          // Ignore
-        }
-        throw ConversionContext.failure("Fail to complete ZipTask for " + binaryPath, ex, unit);
-      }
-
-      // Void
-      return null;
-    }
-
-    private void processFileFormatIdentification(Path binaryPath) {
-      JsonNode formatNode = node.get(FORMAT_IDENTIFICATION);
-      if (!identifyFileFormat || formatNode == null || !formatNode.isEmpty()) {
-        return;
-      }
-
-      ObjectNode format = (ObjectNode) formatNode;
-      String ext = FilenameUtils.getExtension(binaryPath.getFileName().toString());
-      List<IdentificationResult> results = DroidUtils.matchBinarySignatures(binaryPath, ext, true);
-      if (results.isEmpty()) {
-        format.put(FORMAT_ID, "Unknown");
-      } else {
-        IdentificationResult r = results.getFirst();
-        format.put(FORMAT_ID, r.getPuid());
-        if (!StringUtils.isAllBlank(r.getName(), r.getVersion())) {
-          format.put(FORMAT_LITTERAL, StringUtils.trim(r.getName() + " " + r.getVersion()));
-        }
-        ifNotBlank(r.getMimeType(), e -> format.put(MIME_TYPE, e));
-      }
-    }
   }
 }

@@ -47,6 +47,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import uk.gov.nationalarchives.droid.core.BinarySignatureIdentifier;
 import uk.gov.nationalarchives.droid.core.IdentificationRequestByteReaderAdapter;
 import uk.gov.nationalarchives.droid.core.interfaces.IdentificationResult;
 import uk.gov.nationalarchives.droid.core.interfaces.RequestIdentifier;
@@ -197,6 +198,73 @@ class SignaturePrefilterTest {
       Files.delete(path);
       assertFalse(scan.excludes(a1, reader));
     }
+  }
+
+  /** Test the formats found without the help of the extension are those of DROID alone. */
+  @Test
+  void testUnknownExtensionFindsSameFormats(@TempDir Path dir) throws IOException {
+    Path signaturePath = dir.resolve("signatures.xml");
+    try (InputStream is = SipUtils.resourceAsStream(DroidUtils.DEFAULT_SIGNATURE_FILE)) {
+      Files.copy(is, signaturePath);
+    }
+    BinarySignatureIdentifier droid = DroidUtils.initDroidSignatures(signaturePath);
+
+    List<Path> paths = new ArrayList<>(generateFiles());
+    paths.add(broadcastWave("bext.wav", "bext" + "\0".repeat(350) + "\0\0"));
+    paths.add(broadcastWave("nobext.wav", ""));
+    try (Stream<Path> files = Files.walk(Path.of(TestInit.TEST_RESOURCES))) {
+      files.filter(Files::isRegularFile).forEach(paths::add);
+    }
+    int identified = 0;
+    for (Path path : paths) {
+      List<String> expected =
+          toStrings(DroidUtils.matchBinarySignatures(path, "unknown", droid, false));
+      assertEquals(
+          expected, toStrings(DroidUtils.matchBinarySignatures(path, "unknown", false)), "" + path);
+      identified += expected.isEmpty() ? 0 : 1;
+    }
+    assertTrue(identified > 20, "Identified: " + identified);
+  }
+
+  /** Test a short anchor is found across two blocks, and looked for once. */
+  @Test
+  void testShortAnchor() throws IOException {
+    SignaturePrefilter all = SignaturePrefilter.withShortAnchors(signatures);
+    Path with = broadcastWave("bext.wav", "bext" + "\0".repeat(350) + "\0\0");
+    Path without = broadcastWave("nobext.wav", "");
+    InternalSignature wave = signature("fmt/1");
+    try (FileSystemIdentificationRequest request = open(with)) {
+      ByteReader<?> reader = new IdentificationRequestByteReaderAdapter<>(request);
+      assertTrue(wave.matches(reader, -1));
+      for (int blockSize : new int[] {1, 2, 3, 5, 1000, PADDING}) {
+        assertFalse(all.scan(with, blockSize).excludes(wave, reader), "Block " + blockSize);
+      }
+    }
+    try (FileSystemIdentificationRequest request = open(without)) {
+      ByteReader<?> reader = new IdentificationRequestByteReaderAdapter<>(request);
+      SignaturePrefilter.Scan scan = all.scan(without);
+      assertTrue(scan.excludes(wave, reader));
+      Files.delete(without);
+      assertTrue(scan.excludes(wave, reader));
+    }
+  }
+
+  private Path broadcastWave(String name, String chunk) throws IOException {
+    byte[] bytes = new byte[PADDING];
+    Path path = tmpDir.resolve(name);
+    try (OutputStream os = Files.newOutputStream(path)) {
+      os.write("RIFF\0\0\0\0WAVE".getBytes(ISO_8859_1));
+      os.write(bytes, 0, 4_000);
+      os.write(chunk.getBytes(ISO_8859_1));
+      os.write(bytes);
+    }
+    return path;
+  }
+
+  private static List<String> toStrings(List<IdentificationResult> results) {
+    return results.stream()
+        .map(r -> String.join("|", r.getPuid(), r.getName(), r.getVersion(), r.getMimeType()))
+        .toList();
   }
 
   /** The signatures ruled out for the file, once checked that DROID does not match them. */

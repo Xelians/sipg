@@ -554,5 +554,6 @@ la validation par schéma lors de la génération (`validate`), le formatage du 
 `indent`), le nombre de threads (`thread`), le mode strict (`strict`), les vérifications des
 binaires (`checkBinary`, `checkSize`, `checkDigest`), la génération en mémoire (`useMemory`),
 l'identification des formats (`identifyFileFormat`), la génération des identifiants `XmlId`
-(`xmlId`, activée par défaut) et la taille maximale du manifeste lors de la validation
-(`maxManifestSize`).
+(`xmlId`, activée par défaut), la taille maximale du manifeste lors de la validation
+(`maxManifestSize`), le stockage sans recompression des fichiers déjà compressés
+(`storeCompressed`, activé par défaut) et l'exécuteur des tâches (`executor`).

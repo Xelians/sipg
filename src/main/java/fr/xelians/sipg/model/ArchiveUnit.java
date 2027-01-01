@@ -28,6 +28,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Supplier;
 import org.apache.commons.lang3.Validate;
@@ -54,26 +55,26 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    * concernant l'unité d'archive : opération de versement, de mise à jour de métadonnées, de
    * préservation, etc.
    */
-  protected final List<Event> logbookEvents = new ArrayList<>();
+  protected List<Event> logbookEvents = Collections.emptyList();
 
   /**
    * La liste des évènements du logbook du groupe d'objets de l'unité d'archive. Un évènement
    * correspond à toute opération concernant les objets : opération de versement, de préservation,
    * etc.
    */
-  protected final List<Event> objectGroupLogbookEvents = new ArrayList<>();
+  protected List<Event> objectGroupLogbookEvents = Collections.emptyList();
 
   /** La liste des intitulés de l'unité d'archive. */
-  protected final List<Text> titles = new ArrayList<>();
+  protected List<Text> titles = Collections.emptyList();
 
   /** La liste des descriptions de l'unité d'archive. */
-  protected final List<Text> descriptions = new ArrayList<>();
+  protected List<Text> descriptions = Collections.emptyList();
 
   /**
    * La liste des évènements concernant des évènements survenus au cours d’une procédure (ex.
    * publication d’un marché, notification d’un marché, recueil d’un avis administratif, etc.).
    */
-  protected final List<Event> events = new ArrayList<>();
+  protected List<Event> events = Collections.emptyList();
 
   /**
    * La liste des changements successifs de propriété, de responsabilité et de conservation des
@@ -81,61 +82,61 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    * comment s'est effectué le passage de l'application d'origine au fichier archivable. Correspond
    * à l'historique de la conservation en ISAD(G).
    */
-  protected final List<CustodialItem> custodialItems = new ArrayList<>();
+  protected List<CustodialItem> custodialItems = Collections.emptyList();
 
   /** La liste des langues du contenu des objets binaires ou physiques. */
-  protected final List<String> languages = new ArrayList<>();
+  protected List<String> languages = Collections.emptyList();
 
   /** La liste des couvertures spatiales ou géographiques. */
-  protected final List<String> spatialCoverages = new ArrayList<>();
+  protected List<String> spatialCoverages = Collections.emptyList();
 
   /** La liste des couvertures temporelles. */
-  protected final List<String> temporalCoverages = new ArrayList<>();
+  protected List<String> temporalCoverages = Collections.emptyList();
 
   /** La liste des juridictions administratives ou ressorts administratifs. */
-  protected final List<String> juridictionalCoverages = new ArrayList<>();
+  protected List<String> juridictionalCoverages = Collections.emptyList();
 
   /** La liste de mots-clés de description. */
-  protected final List<Tag> tags = new ArrayList<>();
+  protected List<Tag> tags = Collections.emptyList();
 
   /** La liste des agents. */
-  protected final List<Agent> agents = new ArrayList<>();
+  protected List<Agent> agents = Collections.emptyList();
 
   /** La liste des titulaires des droits de propriété intellectuelle. */
-  protected final List<Agent> authorizedAgents = new ArrayList<>();
+  protected List<Agent> authorizedAgents = Collections.emptyList();
 
   /** La liste des rédacteurs de l’unité d'archive. */
-  protected final List<Agent> writers = new ArrayList<>();
+  protected List<Agent> writers = Collections.emptyList();
 
   /**
    * La liste des destinataires pour action. Utilisé pour indiquer le nom du destinataire par
    * exemple dans un courrier électronique.
    */
-  protected final List<Agent> addressees = new ArrayList<>();
+  protected List<Agent> addressees = Collections.emptyList();
 
   /**
    * La liste des destinataires pour information. Utilisé pour indiquer le nom du destinataire en
    * copie, pour information, par exemple dans un courrier électronique.
    */
-  protected final List<Agent> recipients = new ArrayList<>();
+  protected List<Agent> recipients = Collections.emptyList();
 
   /** La liste des émetteurs du message. */
-  protected final List<Agent> transmitters = new ArrayList<>();
+  protected List<Agent> transmitters = Collections.emptyList();
 
   /** La liste des expéditeurs du message. */
-  protected final List<Agent> senders = new ArrayList<>();
+  protected List<Agent> senders = Collections.emptyList();
 
   /** La liste des informations relatives à la signature. */
-  protected final List<Signature> signatures = new ArrayList<>();
+  protected List<Signature> signatures = Collections.emptyList();
 
   /** La liste des éléments étendus qui n'appartiennent pas à l'ontolgie standard. */
-  protected final List<Object> elements = new ArrayList<>();
+  protected List<Object> elements = Collections.emptyList();
 
   /** La liste d'autres unités d'archives contenues dans cette unité d'archive. */
-  protected final List<ArchiveUnit> archiveUnits = new ArrayList<>();
+  protected List<ArchiveUnit> archiveUnits = Collections.emptyList();
 
   /** La liste des archives unites référencées par cette unité d'archive. */
-  protected final List<ArchiveUnitRef> references = new ArrayList<>();
+  protected List<ArchiveUnitRef> references = Collections.emptyList();
 
   /** L'identifiant unique de l'archive unit dans le document. */
   protected String id;
@@ -211,13 +212,13 @@ public class ArchiveUnit implements ArchiveUnitContainer {
   protected String descriptionLevel;
 
   /** La position de l’unité d'archive dans le plan de classement du service producteur. */
-  protected final List<String> filePlanPositions = new ArrayList<>();
+  protected List<String> filePlanPositions = Collections.emptyList();
 
   /**
    * L'identifiant attribué aux objets. Il est attribué par le SAE et correspond à un identifiant
    * interne.
    */
-  protected final List<String> systemIds = new ArrayList<>();
+  protected List<String> systemIds = Collections.emptyList();
 
   /**
    * L'identifiant attribué aux objets de données. Il est attribué par le SAE et correspond à un
@@ -226,19 +227,19 @@ public class ArchiveUnit implements ArchiveUnitContainer {
   protected final List<String> dataObjectSystemIds = new ArrayList<>();
 
   /** L'identifiant système attribué à l’ArchiveUnit par l’application du service producteur. */
-  protected final List<String> originatingSystemIds = new ArrayList<>();
+  protected List<String> originatingSystemIds = Collections.emptyList();
 
   /**
    * L'identifiant métier attribué à l'unité d'archive par le service d'archives. Peut être comparé
    * à une cote.
    */
-  protected final List<String> archivalAgencyArchiveUnitIdentifiers = new ArrayList<>();
+  protected List<String> archivalAgencyArchiveUnitIdentifiers = Collections.emptyList();
 
   /** L'identifiant métier attribué à l’ArchiveUnit par le service producteur. */
-  protected final List<String> originatingAgencyArchiveUnitIdentifiers = new ArrayList<>();
+  protected List<String> originatingAgencyArchiveUnitIdentifiers = Collections.emptyList();
 
   /** L'identifiant attribué à l'ArchiveUnit par le service versant. */
-  protected final List<String> transferringAgencyArchiveUnitIdentifiers = new ArrayList<>();
+  protected List<String> transferringAgencyArchiveUnitIdentifiers = Collections.emptyList();
 
   /**
    * Le type d’information au sens de l’OAIS (information de représentation, information de
@@ -1396,7 +1397,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addLogbookEvent(Event event) {
     Validate.notNull(event, SipUtils.NOT_NULL, "event");
-    logbookEvents.add(event);
+    logbookEvents = append(logbookEvents, event);
   }
 
   /**
@@ -1429,7 +1430,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addObjectGroupLogbookEvent(Event event) {
     Validate.notNull(event, SipUtils.NOT_NULL, "event");
-    objectGroupLogbookEvents.add(event);
+    objectGroupLogbookEvents = append(objectGroupLogbookEvents, event);
   }
 
   /**
@@ -1461,7 +1462,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addEvent(Event event) {
     Validate.notNull(event, SipUtils.NOT_NULL, "event");
-    events.add(event);
+    events = append(events, event);
   }
 
   /**
@@ -1522,7 +1523,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    * @param message l'intitulé à ajouter
    */
   public void addTitle(String message) {
-    titles.add(new Text(message));
+    titles = append(titles, new Text(message));
   }
 
   /**
@@ -1532,7 +1533,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    * @param lang la langue à ajouter
    */
   public void addTitle(String message, String lang) {
-    titles.add(new Text(message, lang));
+    titles = append(titles, new Text(message, lang));
   }
 
   /**
@@ -1542,7 +1543,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addTitle(Text title) {
     Validate.notNull(title, SipUtils.NOT_NULL, "title");
-    titles.add(title);
+    titles = append(titles, title);
   }
 
   /**
@@ -1571,7 +1572,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    * @param message la description à ajouter
    */
   public void addDescription(String message) {
-    descriptions.add(new Text(message));
+    descriptions = append(descriptions, new Text(message));
   }
 
   /**
@@ -1581,7 +1582,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    * @param lang la langue à ajouter
    */
   public void addDescription(String message, String lang) {
-    descriptions.add(new Text(message, lang));
+    descriptions = append(descriptions, new Text(message, lang));
   }
 
   /**
@@ -1591,7 +1592,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addDescription(Text description) {
     Validate.notNull(description, SipUtils.NOT_NULL, "description");
-    descriptions.add(description);
+    descriptions = append(descriptions, description);
   }
 
   /**
@@ -1649,7 +1650,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addFilePlanPosition(String filePlanPosition) {
     Validate.notNull(filePlanPosition, SipUtils.NOT_NULL, "filePlanPosition");
-    this.filePlanPositions.add(filePlanPosition);
+    this.filePlanPositions = append(filePlanPositions, filePlanPosition);
   }
 
   /**
@@ -1680,7 +1681,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addSystemId(String systemId) {
     Validate.notNull(systemId, SipUtils.NOT_NULL, "systemId");
-    this.systemIds.add(systemId);
+    this.systemIds = append(systemIds, systemId);
   }
 
   /**
@@ -1742,7 +1743,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addOriginatingSystemId(String originatingSystemId) {
     Validate.notNull(originatingSystemId, SipUtils.NOT_NULL, "originatingSystemId");
-    this.originatingSystemIds.add(originatingSystemId);
+    this.originatingSystemIds = append(originatingSystemIds, originatingSystemId);
   }
 
   /**
@@ -1776,7 +1777,8 @@ public class ArchiveUnit implements ArchiveUnitContainer {
         archivalAgencyArchiveUnitIdentifier,
         SipUtils.NOT_NULL,
         "archivalAgencyArchiveUnitIdentifier");
-    this.archivalAgencyArchiveUnitIdentifiers.add(archivalAgencyArchiveUnitIdentifier);
+    this.archivalAgencyArchiveUnitIdentifiers =
+        append(archivalAgencyArchiveUnitIdentifiers, archivalAgencyArchiveUnitIdentifier);
   }
 
   /**
@@ -1814,7 +1816,8 @@ public class ArchiveUnit implements ArchiveUnitContainer {
         originatingAgencyArchiveUnitIdentifier,
         SipUtils.NOT_NULL,
         "originatingAgencyArchiveUnitIdentifier");
-    this.originatingAgencyArchiveUnitIdentifiers.add(originatingAgencyArchiveUnitIdentifier);
+    this.originatingAgencyArchiveUnitIdentifiers =
+        append(originatingAgencyArchiveUnitIdentifiers, originatingAgencyArchiveUnitIdentifier);
   }
 
   /**
@@ -1853,7 +1856,8 @@ public class ArchiveUnit implements ArchiveUnitContainer {
         transferringAgencyArchiveUnitIdentifier,
         SipUtils.NOT_NULL,
         "transferringAgencyArchiveUnitIdentifier");
-    this.transferringAgencyArchiveUnitIdentifiers.add(transferringAgencyArchiveUnitIdentifier);
+    this.transferringAgencyArchiveUnitIdentifiers =
+        append(transferringAgencyArchiveUnitIdentifiers, transferringAgencyArchiveUnitIdentifier);
   }
 
   /**
@@ -1882,7 +1886,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addCustodialItem(CustodialItem custodialItem) {
     Validate.notNull(custodialItem, SipUtils.NOT_NULL, "custodialItem");
-    custodialItems.add(custodialItem);
+    custodialItems = append(custodialItems, custodialItem);
   }
 
   /**
@@ -1896,7 +1900,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    * @param when la date du changement à ajouter
    */
   public void addCustodialItem(String value, LocalDateTime when) {
-    custodialItems.add(new CustodialItem(value, when));
+    custodialItems = append(custodialItems, new CustodialItem(value, when));
   }
 
   /**
@@ -1907,7 +1911,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    * @see #addCustodialItem(String, LocalDateTime)
    */
   public void addOffsetCustodialItem(String value, OffsetDateTime when) {
-    custodialItems.add(CustodialItem.ofOffset(value, when));
+    custodialItems = append(custodialItems, CustodialItem.ofOffset(value, when));
   }
 
   /**
@@ -1982,7 +1986,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addLanguage(String language) {
     Validate.notNull(language, SipUtils.NOT_NULL, "language");
-    languages.add(language);
+    languages = append(languages, language);
   }
 
   /**
@@ -2012,7 +2016,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addSpatialCoverage(String spatialCoverage) {
     Validate.notNull(spatialCoverage, SipUtils.NOT_NULL, "spatialCoverage");
-    spatialCoverages.add(spatialCoverage);
+    spatialCoverages = append(spatialCoverages, spatialCoverage);
   }
 
   /**
@@ -2042,7 +2046,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addTemporalCoverage(String temporalCoverage) {
     Validate.notNull(temporalCoverage, SipUtils.NOT_NULL, "temporalCoverage");
-    temporalCoverages.add(temporalCoverage);
+    temporalCoverages = append(temporalCoverages, temporalCoverage);
   }
 
   /**
@@ -2072,7 +2076,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addJuridictionalCoverage(String juridictionalCoverage) {
     Validate.notNull(juridictionalCoverage, SipUtils.NOT_NULL, "juridictionalCoverage");
-    juridictionalCoverages.add(juridictionalCoverage);
+    juridictionalCoverages = append(juridictionalCoverages, juridictionalCoverage);
   }
 
   /**
@@ -2199,7 +2203,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addAgent(Agent agent) {
     Validate.notNull(agent, SipUtils.NOT_NULL, "agent");
-    agents.add(agent);
+    agents = append(agents, agent);
   }
 
   /**
@@ -2229,7 +2233,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addAuthorizedAgent(Agent authorizedAgent) {
     Validate.notNull(authorizedAgent, SipUtils.NOT_NULL, "authorizedAgent");
-    authorizedAgents.add(authorizedAgent);
+    authorizedAgents = append(authorizedAgents, authorizedAgent);
   }
 
   /**
@@ -2259,7 +2263,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addWriter(Agent writer) {
     Validate.notNull(writer, SipUtils.NOT_NULL, "writer");
-    writers.add(writer);
+    writers = append(writers, writer);
   }
 
   /**
@@ -2290,7 +2294,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addAddressee(Agent addressee) {
     Validate.notNull(addressee, SipUtils.NOT_NULL, "addressee");
-    addressees.add(addressee);
+    addressees = append(addressees, addressee);
   }
 
   /**
@@ -2323,7 +2327,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addRecipient(Agent recipient) {
     Validate.notNull(recipient, SipUtils.NOT_NULL, "recipient");
-    recipients.add(recipient);
+    recipients = append(recipients, recipient);
   }
 
   /**
@@ -2355,7 +2359,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addTransmitter(Agent transmitter) {
     Validate.notNull(transmitter, SipUtils.NOT_NULL, "transmitter");
-    transmitters.add(transmitter);
+    transmitters = append(transmitters, transmitter);
   }
 
   /**
@@ -2385,7 +2389,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addSender(Agent sender) {
     Validate.notNull(sender, SipUtils.NOT_NULL, "sender");
-    senders.add(sender);
+    senders = append(senders, sender);
   }
 
   /**
@@ -2453,7 +2457,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addSignature(Signature signature) {
     Validate.notNull(signature, SipUtils.NOT_NULL, "signature");
-    signatures.add(signature);
+    signatures = append(signatures, signature);
   }
 
   /**
@@ -2791,7 +2795,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addTags(String... values) {
     for (String value : values) {
-      tags.add(new Tag(null, value));
+      tags = append(tags, new Tag(null, value));
     }
   }
 
@@ -2802,7 +2806,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addTag(Tag tag) {
     Validate.notNull(tag, SipUtils.NOT_NULL, "tag");
-    tags.add(tag);
+    tags = append(tags, tag);
   }
 
   /**
@@ -2811,7 +2815,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    * @param value la valeur à ajouter
    */
   public void addTag(String value) {
-    tags.add(new Tag(null, value));
+    tags = append(tags, new Tag(null, value));
   }
 
   /**
@@ -2821,7 +2825,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    * @param value la valeur du mot-clé
    */
   public void addTag(String key, String value) {
-    tags.add(new Tag(key, value));
+    tags = append(tags, new Tag(key, value));
   }
 
   /**
@@ -2871,7 +2875,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
   @Override
   public void addArchiveUnit(ArchiveUnit archiveUnit) {
     Validate.notNull(archiveUnit, SipUtils.NOT_NULL, "archiveUnit");
-    archiveUnits.add(archiveUnit);
+    archiveUnits = append(archiveUnits, archiveUnit);
   }
 
   /**
@@ -2905,7 +2909,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addReference(ArchiveUnitRef reference) {
     Validate.notNull(reference, SipUtils.NOT_NULL, "reference");
-    references.add(reference);
+    references = append(references, reference);
   }
 
   /**
@@ -2936,7 +2940,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addElement(String element) {
     Validate.notNull(element, SipUtils.NOT_NULL, "element");
-    elements.add(element);
+    elements = append(elements, element);
   }
 
   /**
@@ -2959,7 +2963,7 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public void addElement(Element element) {
     Validate.notNull(element, SipUtils.NOT_NULL, "element");
-    elements.add(element);
+    elements = append(elements, element);
   }
 
   /**
@@ -3024,5 +3028,12 @@ public class ArchiveUnit implements ArchiveUnitContainer {
    */
   public List<Object> getElements() {
     return new ArrayList<>(elements);
+  }
+
+  // Most lists of a unit stay empty: they share the same empty list until an element is added
+  private static <T> List<T> append(List<T> list, T element) {
+    List<T> target = list == Collections.emptyList() ? new ArrayList<>(2) : list;
+    target.add(element);
+    return target;
   }
 }

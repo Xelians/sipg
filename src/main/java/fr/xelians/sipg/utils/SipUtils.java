@@ -27,6 +27,7 @@ import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.text.Normalizer;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -51,6 +52,7 @@ import javax.xml.transform.dom.DOMResult;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.sax.SAXTransformerFactory;
 import javax.xml.transform.stream.StreamResult;
+import org.apache.commons.codec.binary.Hex;
 import org.apache.commons.codec.digest.DigestUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
@@ -68,7 +70,21 @@ public final class SipUtils {
   public static final String NOT_NULL = "the %s argument must be not null";
   private static final DateTimeFormatter YYYYMMDD = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
+  private static final int BUFFER_SIZE = 64 * 1024;
+
+  // Looking for the implementation takes much longer than converting a date. That of Xerces, as
+  // that of the JDK, has no state and may be shared between threads
+  private static final DatatypeFactory DATATYPE_FACTORY = newDatatypeFactory();
+
   private SipUtils() {}
+
+  private static DatatypeFactory newDatatypeFactory() {
+    try {
+      return DatatypeFactory.newInstance();
+    } catch (DatatypeConfigurationException ex) {
+      throw new SipException("Unable to initialize DatatypeFactory", ex);
+    }
+  }
 
   /**
    * Crée un URI à partir du path.
@@ -210,13 +226,7 @@ public final class SipUtils {
    */
   public static XMLGregorianCalendar toXmlDate(LocalDate date) {
     Validate.notNull(date, NOT_NULL, "date");
-
-    try {
-      return DatatypeFactory.newInstance().newXMLGregorianCalendar(date.format(YYYYMMDD));
-    } catch (DatatypeConfigurationException ex) {
-      throw new SipException(
-          String.format("Unable to convert Date %s to XMLGregorianCalendar", date), ex);
-    }
+    return DATATYPE_FACTORY.newXMLGregorianCalendar(date.format(YYYYMMDD));
   }
 
   /**
@@ -242,8 +252,8 @@ public final class SipUtils {
     String dateTime = toIsoDateTime(date, offsetDate);
 
     try {
-      return DatatypeFactory.newInstance().newXMLGregorianCalendar(dateTime);
-    } catch (DatatypeConfigurationException | IllegalArgumentException ex) {
+      return DATATYPE_FACTORY.newXMLGregorianCalendar(dateTime);
+    } catch (IllegalArgumentException ex) {
       throw new SipException(
           String.format("Unable to convert Date %s to XMLGregorianCalendar", dateTime), ex);
     }
@@ -303,13 +313,7 @@ public final class SipUtils {
    */
   public static Duration toDuration(String duration) {
     Validate.notNull(duration, NOT_NULL, "duration");
-
-    try {
-      return DatatypeFactory.newInstance().newDuration(duration);
-    } catch (DatatypeConfigurationException ex) {
-      throw new SipException(
-          String.format("Unable to convert String %s to Duration", duration), ex);
-    }
+    return DATATYPE_FACTORY.newDuration(duration);
   }
 
   /**
@@ -321,13 +325,7 @@ public final class SipUtils {
    * @throws IOException génère une exception d'entrée-sortie
    */
   public static String digestHex(Path binaryPath, String algorithm) throws IOException {
-    Validate.notNull(binaryPath, NOT_NULL, "binaryPath");
-    Validate.notNull(algorithm, NOT_NULL, "algorithm");
-
-    DigestUtils du = new DigestUtils(algorithm);
-    try (InputStream is = Files.newInputStream(binaryPath)) {
-      return du.digestAsHex(is);
-    }
+    return Hex.encodeHexString(digest(binaryPath, algorithm));
   }
 
   /**
@@ -342,10 +340,14 @@ public final class SipUtils {
     Validate.notNull(binaryPath, NOT_NULL, "binaryPath");
     Validate.notNull(algorithm, NOT_NULL, "algorithm");
 
-    DigestUtils du = new DigestUtils(algorithm);
+    MessageDigest digest = DigestUtils.getDigest(algorithm);
     try (InputStream is = Files.newInputStream(binaryPath)) {
-      return du.digest(is);
+      byte[] buffer = new byte[BUFFER_SIZE];
+      for (int read = is.read(buffer); read >= 0; read = is.read(buffer)) {
+        digest.update(buffer, 0, read);
+      }
     }
+    return digest.digest();
   }
 
   /**

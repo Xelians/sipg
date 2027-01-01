@@ -258,11 +258,27 @@ Code :
 ```
 SedaConfig config = SedaConfigBuilder.builder()
   .thread(1)          // utilise 1 thread 
-  .useMemory(true)    // génère le SIP en mémoire
+  .useMemory(true)    // utilise plus de mémoire pour éviter les fichiers temporaires
   .strict(false)      // ne vérifie pas le strict respect du SEDA
   .build();
 ...
 ```
+
+Les fichiers déjà compressés (jpeg, pdf, mp4...) sont stockés tels quels dans le SIP. L'option `storeCompressed(false)` les
+compresse à nouveau, pour un destinataire qui n'accepterait pas les entrées ZIP sans compression.
+
+Par défaut, chaque écriture et chaque validation créent leurs propres threads. Une application qui traite plusieurs SIPs en même
+temps peut fournir son exécuteur pour limiter le nombre total de threads. SipG ne l'arrête jamais.
+
+Code :
+```
+ExecutorService executor = Executors.newFixedThreadPool(8);
+SedaConfig config = SedaConfigBuilder.builder()
+  .executor(executor)
+  .build();
+```
+
+Ces deux options existent aussi dans `Fntcv4ConfigBuilder` et `SedaJsonConfigBuilder`.
 
 En mode strict (par défaut), un élément du modèle que la version du SEDA ne supporte pas provoque une exception. En mode
 non strict, il est omis. Un écouteur permet de connaître les éléments omis et les unités d'archives concernées.

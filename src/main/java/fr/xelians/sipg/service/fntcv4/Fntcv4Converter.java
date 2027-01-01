@@ -21,28 +21,27 @@ package fr.xelians.sipg.service.fntcv4;
 import static fr.xelians.sipg.utils.SipUtils.ifNotNull;
 
 import fr.xelians.sipg.model.*;
-import fr.xelians.sipg.utils.DroidUtils;
+import fr.xelians.sipg.service.common.BinaryTask;
+import fr.xelians.sipg.service.common.ParallelTasks;
 import fr.xelians.sipg.utils.SipException;
 import fr.xelians.sipg.utils.SipUtils;
 import fr.xelians.sipg.utils.XmlSecurity;
+import fr.xelians.sipg.utils.ZipWriter;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.io.StringReader;
 import java.math.BigDecimal;
-import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.*;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 import org.afnor.medona.v1.*;
 import org.apache.commons.codec.binary.Hex;
-import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Validate;
@@ -56,7 +55,6 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Node;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
-import uk.gov.nationalarchives.droid.core.interfaces.IdentificationResult;
 
 /**
  * La classe Fntcv4Converter contient les informations et fonctions nécessaires à la conversion
@@ -82,13 +80,11 @@ class Fntcv4Converter {
       new org.afnor.medona.v1.ObjectFactory();
   private final DocumentBuilder documentBuilder;
 
-  private final ExecutorService executor;
-  private final FileSystem zipArchive;
+  private final ZipWriter zip;
   private final boolean isStrict;
 
-  private Fntcv4Converter(FileSystem zipArchive, Fntcv4Config config) {
-    this.zipArchive = zipArchive;
-    this.executor = Executors.newFixedThreadPool(SipUtils.getPoolSize(config.thread()));
+  private Fntcv4Converter(ZipWriter zip, Fntcv4Config config) {
+    this.zip = zip;
     this.isStrict = config.strict();
 
     try {
@@ -98,20 +94,6 @@ class Fntcv4Converter {
       LOGGER.warn("Unable to create DOM document builder");
       throw new SipException(ex);
     }
-  }
-
-  /**
-   * Convertit une archive en archive FNTC v4. Cette fonction permet de s'assurer que la structure
-   * de l'archive est valide.
-   *
-   * @param archiveTransfer l'archive à convertir
-   * @return l 'archive au format FNTC v4
-   * @throws ExecutionException the execution exception
-   * @throws InterruptedException the interrupted exception
-   */
-  static ArchiveTransferType convert(ArchiveTransfer archiveTransfer)
-      throws ExecutionException, InterruptedException {
-    return convert(archiveTransfer, null, Fntcv4Config.DEFAULT);
   }
 
   /**
@@ -131,47 +113,25 @@ class Fntcv4Converter {
 
   /**
    * Convertit une archive en archive FNTC v4. L'archive convertie est créée dans le paquet zip
-   * spécifié par le paramètre zipArchive.
+   * spécifié par le paramètre zip.
    *
    * @param archiveTransfer l'archive à convertir
-   * @param zipArchive le paquet zip de destination
-   * @return l 'archive au format FNTC v4
-   * @throws ExecutionException the execution exception
-   * @throws InterruptedException the interrupted exception
-   */
-  static ArchiveTransferType convert(ArchiveTransfer archiveTransfer, FileSystem zipArchive)
-      throws ExecutionException, InterruptedException {
-    return convert(archiveTransfer, zipArchive, Fntcv4Config.DEFAULT);
-  }
-
-  /**
-   * Convertit une archive en archive FNTC v4. L'archive convertie est créée dans le paquet zip
-   * spécifié par le paramètre zipArchive.
-   *
-   * @param archiveTransfer l'archive à convertir
-   * @param zipArchive le paquet zip de destination
+   * @param zip le paquet zip de destination
    * @param config la configuration utilisée lors de la conversion
    * @return l 'archive au format FNTC v4
    * @throws ExecutionException the execution exception
    * @throws InterruptedException the interrupted exception
    */
   static ArchiveTransferType convert(
-      ArchiveTransfer archiveTransfer, FileSystem zipArchive, Fntcv4Config config)
+      ArchiveTransfer archiveTransfer, ZipWriter zip, Fntcv4Config config)
       throws ExecutionException, InterruptedException {
     Validate.notNull(archiveTransfer, SipUtils.NOT_NULL, "archiveTransfer");
     Validate.notNull(config, SipUtils.NOT_NULL, "config");
 
-    Fntcv4Converter converter = new Fntcv4Converter(zipArchive, config);
+    Fntcv4Converter converter = new Fntcv4Converter(zip, config);
     ArchiveTransferType att = converter.toArchiveTransferType(archiveTransfer);
 
-    // Execute tasks and wait for all to complete
-    List<Future<Void>> futures = converter.executor.invokeAll(converter.tasks);
-
-    // Throw an exception if one task has failed (that's a bit... but well it's in the offcial doc)
-    for (Future<Void> future : futures) {
-      future.get();
-    }
-
+    ParallelTasks.runAll(converter.tasks, config.executor(), config.thread());
     return att;
   }
 
@@ -286,7 +246,20 @@ class Fntcv4Converter {
 
       dopt.getBinaryDataObjectOrPhysicalDataObject().add(bdot);
 
-      tasks.add(new ZipTask(binaryPath, bdot));
+      tasks.add(
+          new BinaryTask(
+              zip,
+              new BinaryTask.Source(null, () -> binaryPath, false),
+              unit.getDigestAlgorithm(),
+              bdot.getFormat() == null,
+              (path, digest) ->
+                  "Content/"
+                      + Hex.encodeHexString(digest)
+                      + "_"
+                      + Files.getLastModifiedTime(path).toMillis()
+                      + "_"
+                      + path.getFileName(),
+              binary -> setBinary(bdot, binary)));
     }
 
     // Process Management
@@ -715,97 +688,17 @@ class Fntcv4Converter {
     return tt;
   }
 
-  private String incAndGetCounter() {
-    return "ID" + idCounter.incrementAndGet();
+  private static void setBinary(BinaryDataObjectType bdot, BinaryTask.Binary binary) {
+    // The digest is encoded to Base64 by JAXB in the XML
+    bdot.getMessageDigest().setValue(binary.digest());
+    bdot.setSize(new BigDecimal(binary.size()));
+    bdot.getAttachment().setUri(binary.uri());
+    if (bdot.getFormat() == null) {
+      bdot.setFormat(binary.format() == null ? "Unknown Format" : binary.format().puid());
+    }
   }
 
-  private class ZipTask implements Callable<Void> {
-
-    private final Path binaryPath;
-    private final BinaryDataObjectType bdot;
-
-    /**
-     * Instantiates a new Zip task.
-     *
-     * @param binaryPath the binary path
-     * @param bdot the bdot
-     */
-    public ZipTask(Path binaryPath, BinaryDataObjectType bdot) {
-      this.binaryPath = binaryPath;
-      this.bdot = bdot;
-    }
-
-    private Path zip(Path binaryPath, String entryName) throws IOException {
-
-      Path docEntry = zipArchive.getPath("Content");
-      if (Files.notExists(docEntry)) {
-        try {
-          Files.createDirectories(docEntry);
-        } catch (FileAlreadyExistsException ex) {
-          LOGGER.warn("zip: ", ex);
-        }
-      }
-
-      Path zipEntry = docEntry.resolve(entryName);
-      if (Files.notExists(zipEntry)) {
-        try (OutputStream out = Files.newOutputStream(zipEntry)) {
-          Files.copy(binaryPath, out);
-        } catch (FileAlreadyExistsException ex) {
-          LOGGER.warn("zip: ", ex);
-        }
-      }
-
-      return zipEntry;
-    }
-
-    @Override
-    public Void call() {
-      MessageDigestBinaryObjectType mdbot = bdot.getMessageDigest();
-
-      try {
-        // Compute Digest
-        byte[] d = SipUtils.digest(binaryPath, mdbot.getAlgorithm());
-        mdbot.setValue(d); // The digest is encoded to Base64 by JAXB in the XML
-
-        // Add binary file to zip
-        if (zipArchive != null) {
-          Path zipEntry =
-              zip(
-                  binaryPath,
-                  Hex.encodeHexString(d)
-                      + "_"
-                      + Files.getLastModifiedTime(binaryPath).toMillis()
-                      + "_"
-                      + binaryPath.getFileName());
-          long size = (long) Files.getAttribute(zipEntry, "zip:size");
-          bdot.setSize(new BigDecimal(size));
-          bdot.getAttachment().setUri(zipEntry.toString());
-        } else {
-          bdot.setSize(new BigDecimal(Files.size(binaryPath)));
-          bdot.getAttachment()
-              .setUri(
-                  "Content/"
-                      + Hex.encodeHexString(d)
-                      + "_"
-                      + Files.getLastModifiedTime(binaryPath).toMillis()
-                      + "_"
-                      + binaryPath.getFileName());
-        }
-
-        if (StringUtils.isBlank(bdot.getFormat())) {
-          String ext = FilenameUtils.getExtension(binaryPath.getFileName().toString());
-          List<IdentificationResult> results =
-              DroidUtils.matchBinarySignatures(binaryPath, ext, true);
-          String format = results.isEmpty() ? "Unknown Format" : results.get(0).getPuid();
-          bdot.setFormat(format);
-        }
-      } catch (Exception ex) {
-        executor.shutdownNow();
-        throw new SipException("Fail to complete ZipTask for " + binaryPath, ex);
-      }
-
-      // Void
-      return null;
-    }
+  private String incAndGetCounter() {
+    return "ID" + idCounter.incrementAndGet();
   }
 }

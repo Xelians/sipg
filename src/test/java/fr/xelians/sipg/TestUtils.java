@@ -23,12 +23,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import fr.xelians.sipg.utils.SipException;
 import java.io.*;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.ZipFile;
 import org.apache.commons.io.IOUtils;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.io.RandomAccessRead;
@@ -250,5 +252,21 @@ public class TestUtils {
       count++;
     }
     assertEquals(expectedCount, count, "Wrong number of binary data objects");
+  }
+
+  /**
+   * Count the binaries of a zip.
+   *
+   * @param zipPath the zip
+   * @param contentDir the directory of the binaries
+   * @return the number of binaries
+   * @throws IOException if the zip cannot be read
+   */
+  public static long countBinaries(Path zipPath, String contentDir) throws IOException {
+    try (ZipFile zipFile = new ZipFile(zipPath.toFile())) {
+      return zipFile.stream()
+          .filter(e -> !e.isDirectory() && e.getName().startsWith(contentDir))
+          .count();
+    }
   }
 }

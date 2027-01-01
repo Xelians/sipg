@@ -29,6 +29,7 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.byteseek.matcher.sequence.SequenceMatcher;
@@ -48,12 +49,19 @@ import uk.gov.nationalarchives.droid.core.signature.droid6.SubSequence;
  * signature whose anchor is missing is ruled out, and DROID alone decides for the others: the
  * format found is the same.
  *
+ * <p>A short anchor is looked for alone, which costs the same as DROID, but once for all the
+ * signatures that need it: about twenty for the "bext" of a broadcast wave. It is only worth it
+ * when all the signatures are tried, since those of an extension seldom share one.
+ *
  * <p>An instance is immutable and may be shared between threads. A {@link Scan} is not.
  */
 final class SignaturePrefilter {
 
   // A short anchor, such as the "moov" of a MP4, makes the search slower than that of DROID
   private static final int MIN_ANCHOR_LENGTH = 8;
+
+  // Below, an anchor is found in nearly any file
+  private static final int MIN_SHORT_ANCHOR_LENGTH = 4;
 
   // Reading the file once for a single signature is what DROID does already
   private static final int MIN_SIGNATURES = 2;
@@ -69,6 +77,10 @@ final class SignaturePrefilter {
   // The distinct anchors, and the indexes of those each signature needs
   private final List<byte[]> anchors = new ArrayList<>();
   private final Map<InternalSignature, BitSet> required = new IdentityHashMap<>();
+
+  // The short anchors shared by several signatures, and those each signature needs
+  private final List<byte[]> shortAnchors = new ArrayList<>();
+  private final Map<InternalSignature, BitSet> requiredShort = new IdentityHashMap<>();
 
   // Wu-Manber search on pairs of bytes: how far to move when the window of the length of the
   // shortest anchor ends with a pair, and the anchors to compare when it does not move
@@ -103,6 +115,35 @@ final class SignaturePrefilter {
     } else {
       prepareSearch();
     }
+  }
+
+  /** A prefilter that also looks for the short anchors, for when all the signatures are tried. */
+  static SignaturePrefilter withShortAnchors(List<InternalSignature> signatures) {
+    SignaturePrefilter prefilter = new SignaturePrefilter(signatures);
+    prefilter.indexShortAnchors();
+    return prefilter;
+  }
+
+  private void indexShortAnchors() {
+    Map<ByteBuffer, List<InternalSignature>> users = new LinkedHashMap<>();
+    for (InternalSignature signature : signatures) {
+      wholeFileSequences(signature).stream()
+          .map(SignaturePrefilter::anchor)
+          .filter(anchor -> anchor.length >= MIN_SHORT_ANCHOR_LENGTH)
+          .filter(anchor -> anchor.length < MIN_ANCHOR_LENGTH)
+          .map(ByteBuffer::wrap)
+          .distinct()
+          .forEach(anchor -> users.computeIfAbsent(anchor, k -> new ArrayList<>()).add(signature));
+    }
+    users.forEach(
+        (anchor, sharing) -> {
+          if (sharing.size() >= MIN_SIGNATURES) {
+            for (InternalSignature signature : sharing) {
+              requiredShort.computeIfAbsent(signature, k -> new BitSet()).set(shortAnchors.size());
+            }
+            shortAnchors.add(anchor.array());
+          }
+        });
   }
 
   /** The sequences of the signature that DROID looks for up to the other end of the file. */
@@ -179,6 +220,8 @@ final class SignaturePrefilter {
     private final Path path;
     private final int blockSize;
     private final BitSet found = new BitSet();
+    private final BitSet searchedShort = new BitSet();
+    private final BitSet foundShort = new BitSet();
     private long position;
     private boolean finished;
 
@@ -195,17 +238,64 @@ final class SignaturePrefilter {
     /** Whether the signature cannot match the file. When false, it is up to DROID. */
     boolean excludes(InternalSignature signature, ByteReader<?> file) throws IOException {
       BitSet needed = required.get(signature);
-      if (needed == null) {
+      BitSet neededShort = requiredShort.get(signature);
+      if (needed == null && neededShort == null) {
         return false;
       }
       // Most signatures already fail on the start or the end of the file, which costs nothing
       if (!matchesEnds(signature, file)) {
         return true;
       }
-      if (!finished && !holds(needed)) {
-        findAnchors(needed);
+      if (needed != null) {
+        if (!finished && !holds(needed)) {
+          findAnchors(needed);
+        }
+        if (!holds(needed)) {
+          return true;
+        }
       }
-      return !holds(needed);
+      return neededShort != null && !holdsShort(neededShort);
+    }
+
+    private boolean holdsShort(BitSet needed) throws IOException {
+      for (int i = needed.nextSetBit(0); i >= 0; i = needed.nextSetBit(i + 1)) {
+        if (!searchedShort.get(i)) {
+          searchedShort.set(i);
+          foundShort.set(i, contains(shortAnchors.get(i)));
+        }
+        if (!foundShort.get(i)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    /** Horspool search of an anchor in the file. */
+    private boolean contains(byte[] anchor) throws IOException {
+      int last = anchor.length - 1;
+      int[] moves = new int[256];
+      Arrays.fill(moves, anchor.length);
+      for (int i = 0; i < last; i++) {
+        moves[anchor[i] & 0xFF] = last - i;
+      }
+      byte[] buffer = new byte[(int) Math.min(blockSize, Files.size(path)) + last];
+      int kept = 0;
+      try (InputStream is = Files.newInputStream(path)) {
+        for (int read = is.readNBytes(buffer, kept, buffer.length - kept);
+            read > 0;
+            read = is.readNBytes(buffer, kept, buffer.length - kept)) {
+          int end = kept + read;
+          for (int i = last; i < end; i += moves[buffer[i] & 0xFF]) {
+            if (buffer[i] == anchor[last] && Arrays.equals(buffer, i - last, i, anchor, 0, last)) {
+              return true;
+            }
+          }
+          // An anchor may span two blocks
+          kept = Math.min(last, end);
+          System.arraycopy(buffer, end - kept, buffer, 0, kept);
+        }
+      }
+      return false;
     }
 
     private boolean holds(BitSet needed) {

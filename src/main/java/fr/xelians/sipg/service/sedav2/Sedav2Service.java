@@ -42,6 +42,7 @@ import static fr.xelians.sipg.service.common.ProgressState.SUCCESS;
 
 import fr.xelians.sipg.model.ArchiveDeliveryRequestReply;
 import fr.xelians.sipg.model.ArchiveTransfer;
+import fr.xelians.sipg.service.common.ParallelTasks;
 import fr.xelians.sipg.service.common.ProgressEvent;
 import fr.xelians.sipg.service.common.ProgressListener;
 import fr.xelians.sipg.service.common.ProgressState;
@@ -62,6 +63,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.transform.Source;
 import javax.xml.transform.stream.StreamSource;
@@ -82,9 +84,18 @@ import org.xml.sax.SAXException;
  */
 public class Sedav2Service {
 
-  private static final Sedav2Service SEDA_V21 = new Sedav2Service(SedaVersion.V2_1);
-  private static final Sedav2Service SEDA_V22 = new Sedav2Service(SedaVersion.V2_2);
-  private static final Sedav2Service SEDA_V23 = new Sedav2Service(SedaVersion.V2_3);
+  // Each version loads its own schemas, hence only when it is used
+  private static class V21Holder {
+    private static final Sedav2Service INSTANCE = new Sedav2Service(SedaVersion.V2_1);
+  }
+
+  private static class V22Holder {
+    private static final Sedav2Service INSTANCE = new Sedav2Service(SedaVersion.V2_2);
+  }
+
+  private static class V23Holder {
+    private static final Sedav2Service INSTANCE = new Sedav2Service(SedaVersion.V2_3);
+  }
 
   private final SedaAdapter sedaAdapter;
 
@@ -103,7 +114,7 @@ public class Sedav2Service {
    * @return l 'instance singleton
    */
   public static Sedav2Service getInstance() {
-    return SEDA_V21;
+    return V21Holder.INSTANCE;
   }
 
   /**
@@ -112,7 +123,7 @@ public class Sedav2Service {
    * @return l 'instance singleton
    */
   public static Sedav2Service getV22Instance() {
-    return SEDA_V22;
+    return V22Holder.INSTANCE;
   }
 
   /**
@@ -121,7 +132,7 @@ public class Sedav2Service {
    * @return l 'instance singleton
    */
   public static Sedav2Service getV23Instance() {
-    return SEDA_V23;
+    return V23Holder.INSTANCE;
   }
 
   /**
@@ -495,54 +506,7 @@ public class Sedav2Service {
         }
         updateListener(listener, id, SUCCESS, SedaStep.MANIFEST_PARSE, "Manifest is parsed");
 
-        for (SedaBinaryObject binaryObject : binaryObjects) {
-
-          // Check binaryPath exists
-          Path binaryPath = zipArchive.getPath(binaryObject.getUri());
-          if (Files.notExists(binaryPath) || Files.isDirectory(binaryPath)) {
-            String msg = "Binary object does not exist: " + zipPath + "!" + binaryPath;
-            updateListener(listener, id, FAIL, SedaStep.BINARY_EXIST, msg);
-            throw new SipException(msg);
-          }
-          updateListener(
-              listener, id, SUCCESS, SedaStep.BINARY_EXIST, "Binary object exists: " + binaryPath);
-
-          // Check binaryPath Directory is "Content"
-          Path parentPath = binaryPath.getParent();
-          if (!"Content".equals(parentPath.getFileName().toString())) {
-            String msg = "Binary object folder is not valid: " + zipPath + "!" + binaryPath;
-            updateListener(listener, id, FAIL, SedaStep.BINARY_FOLDER, msg);
-            throw new SipException(msg);
-          }
-          updateListener(
-              listener, id, SUCCESS, SedaStep.BINARY_FOLDER, "Binary object folder is valid");
-
-          // Check binaryPath size
-          if (config.checkSize()) {
-            if (Files.size(binaryPath) != binaryObject.getSize()) {
-              String msg = "Binary object size is not valid: " + zipPath + "!" + binaryPath;
-              updateListener(listener, id, FAIL, SedaStep.BINARY_SIZE, msg);
-              throw new SipException(msg);
-            }
-            updateListener(
-                listener, id, SUCCESS, SedaStep.BINARY_SIZE, "Binary object size is valid");
-          }
-
-          // Check binaryPath hash equals the given hash
-          if (config.checkDigest()) {
-            String digest = SipUtils.digestHex(binaryPath, binaryObject.getAlgorithm());
-            if (!digest.equals(binaryObject.getDigest())) {
-              String msg =
-                  binaryPath + "Binary object  digest is not valid: " + zipPath + "!" + binaryPath;
-              updateListener(listener, id, FAIL, SedaStep.BINARY_DIGEST, msg);
-              throw new SipException(msg);
-            }
-            updateListener(
-                listener, id, SUCCESS, SedaStep.BINARY_DIGEST, "Binary object digest is valid");
-          }
-
-          // Check binaryPath Format. The Droid library does not support NIO FileSystem.
-        }
+        checkBinaries(zipArchive, zipPath, binaryObjects, config, listener, id);
       }
     } catch (IOException ex) {
       String msg = "Unable to open: " + zipPath;
@@ -551,6 +515,74 @@ public class Sedav2Service {
     }
 
     updateListener(listener, id, SUCCESS, SedaStep.COMPLETE, "Archive is valid");
+  }
+
+  private void checkBinaries(
+      FileSystem zipArchive,
+      Path zipPath,
+      List<SedaBinaryObject> binaryObjects,
+      SedaConfig config,
+      ProgressListener<SedaStep> listener,
+      String id)
+      throws IOException {
+    // The digests are computed in parallel, but checked and notified in the order of the manifest
+    try (ParallelTasks<String> digests =
+        ParallelTasks.map(
+            config.checkDigest() ? binaryObjects : List.of(),
+            binary ->
+                SipUtils.digestHex(zipArchive.getPath(binary.getUri()), binary.getAlgorithm()),
+            config.executor(),
+            config.thread())) {
+      for (int i = 0; i < binaryObjects.size(); i++) {
+        SedaBinaryObject binaryObject = binaryObjects.get(i);
+
+        // Check binaryPath exists
+        Path binaryPath = zipArchive.getPath(binaryObject.getUri());
+        if (Files.notExists(binaryPath) || Files.isDirectory(binaryPath)) {
+          String msg = "Binary object does not exist: " + zipPath + "!" + binaryPath;
+          updateListener(listener, id, FAIL, SedaStep.BINARY_EXIST, msg);
+          throw new SipException(msg);
+        }
+        updateListener(
+            listener, id, SUCCESS, SedaStep.BINARY_EXIST, "Binary object exists: " + binaryPath);
+
+        // Check binaryPath Directory is "Content"
+        Path parentPath = binaryPath.getParent();
+        if (!"Content".equals(parentPath.getFileName().toString())) {
+          String msg = "Binary object folder is not valid: " + zipPath + "!" + binaryPath;
+          updateListener(listener, id, FAIL, SedaStep.BINARY_FOLDER, msg);
+          throw new SipException(msg);
+        }
+        updateListener(
+            listener, id, SUCCESS, SedaStep.BINARY_FOLDER, "Binary object folder is valid");
+
+        // Check binaryPath size
+        if (config.checkSize()) {
+          if (Files.size(binaryPath) != binaryObject.getSize()) {
+            String msg = "Binary object size is not valid: " + zipPath + "!" + binaryPath;
+            updateListener(listener, id, FAIL, SedaStep.BINARY_SIZE, msg);
+            throw new SipException(msg);
+          }
+          updateListener(
+              listener, id, SUCCESS, SedaStep.BINARY_SIZE, "Binary object size is valid");
+        }
+
+        // Check binaryPath hash equals the given hash
+        if (config.checkDigest()) {
+          String digest = digests.get(i);
+          if (!digest.equals(binaryObject.getDigest())) {
+            String msg =
+                binaryPath + "Binary object  digest is not valid: " + zipPath + "!" + binaryPath;
+            updateListener(listener, id, FAIL, SedaStep.BINARY_DIGEST, msg);
+            throw new SipException(msg);
+          }
+          updateListener(
+              listener, id, SUCCESS, SedaStep.BINARY_DIGEST, "Binary object digest is valid");
+        }
+
+        // Check binaryPath Format. The Droid library does not support NIO FileSystem.
+      }
+    }
   }
 
   private void updateListener(

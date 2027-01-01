@@ -2,6 +2,22 @@
 
 ## 1.58
 
+### À vérifier avant la mise à jour
+
+Le code écrit pour la version 1.57 compile sans modification, et les manifestes sont les mêmes. Les points suivants changent :
+
+* **Fichiers stockés sans compression** : un fichier déjà compressé (jpeg, pdf, mp4...) est placé tel quel dans l'archive ZIP, avec la
+  méthode `STORED`. Vérifier que le destinataire accepte ces entrées. Sinon, l'option `storeCompressed(false)` des
+  configurations compresse tous les fichiers, comme auparavant.
+* **Écriture en échec** : elle ne laisse plus d'archive incomplète. Pendant l'écriture, l'archive porte un nom temporaire
+  (`sipg-*.tmp`) dans le même répertoire. Comme auparavant, une archive du même nom est supprimée avant l'écriture.
+* **Classes dérivées d'`ArchiveUnit`** : les listes protégées (`titles`, `tags`, `agents`...) sont immuables tant qu'elles sont
+  vides. Une classe dérivée qui les modifie directement doit passer par les méthodes `addTitle`, `addTag`, `addAgent`...
+  Sinon, une `UnsupportedOperationException` est levée à l'exécution.
+* **Option `useMemory`** : elle ne garde plus toute l'archive en mémoire, mais jusqu'à 10 Mo par thread au lieu de 1 Mo.
+* **Option `thread`** : elle s'applique aussi à la validation, qui vérifie les empreintes en parallèle. Le thread appelant compte
+  parmi les threads.
+
 ### Nouveautés
 
 * **Identification des formats** : elle accepte les fichiers de tout système de fichiers Java, par exemple un fichier en mémoire
@@ -10,15 +26,27 @@
   supprimé aussitôt après.
 * **Erreurs de lecture** : un fichier qui ne peut pas être lu jusqu'au bout provoque une `SipException`. L'erreur pouvait
   passer inaperçue et donner un format inconnu ou erroné.
+* **Option `storeCompressed`** : voir ci-dessus. Elle est activée par défaut.
+* **Option `executor`** : l'application peut fournir l'exécuteur des tâches, et le partager entre plusieurs écritures ou
+  validations. SipG ne l'arrête jamais.
 
 ### Corrections
 
 * **Archive ZIP endommagée** : l'identification d'un fichier ZIP, docx, xlsx ou odt dont l'index est abîmé pouvait ne jamais
   se terminer. Le fichier garde maintenant son format générique.
+* **FNTC** : les threads créés par chaque écriture n'étaient jamais arrêtés. Ils s'accumulaient et empêchaient l'application de
+  se terminer.
 
 ### Performances
 
 * Les fichiers volumineux sont lus par blocs plus grands, ce qui accélère leur identification.
+* **Écriture** : chaque fichier est lu une seule fois pour calculer son empreinte et l'ajouter à l'archive, qui n'est plus
+  écrite deux fois. Seul un fichier de plus de 1 Mo stocké sans compression est relu.
+* **Validation** : les empreintes sont calculées en parallèle. Les évènements et les erreurs gardent l'ordre du manifeste.
+* **Dates** : leur conversion est beaucoup plus rapide, ce qui se voit sur les archives de plusieurs milliers d'unités.
+* **Identification des formats** : un fichier volumineux dont l'extension est absente ou erronée est identifié plus vite. Les
+  formats trouvés sont les mêmes.
+* **Mémoire** : une unité d'archive occupe moins de mémoire, et seules les versions du SEDA utilisées sont chargées.
 
 ## 1.57
 
