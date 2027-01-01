@@ -1,5 +1,22 @@
 # Notes de version
 
+## 1.58
+
+### À vérifier avant la mise à jour
+
+* **Formats identifiés** : certains fichiers sont identifiés avec un format plus précis qu'en version 1.57. Une photo avec des
+  métadonnées Exif 2.2 donne par exemple `x-fmt/391` au lieu de `fmt/41`, un son PCM `fmt/141` au lieu de `fmt/6`, et un
+  GeoTIFF `fmt/155` au lieu de `fmt/353`. Un filtre qui n'accepte que le format générique doit accepter aussi le format précis.
+* **Résultats multiples** : `DroidUtils.matchBinarySignatures` ne renvoie plus les formats génériques d'un fichier en plus de
+  son format précis.
+
+### Corrections
+
+* **Priorités PRONOM** : l'identification s'arrêtait au premier format trouvé pour l'extension, même si PRONOM donne la priorité
+  à un autre format qui correspond aussi. Elle retient maintenant le format prioritaire, avec ou sans extension.
+* Un fichier ZIP ou OLE2 est aussi analysé par les signatures de conteneur lorsque son format générique n'est pas le premier
+  trouvé.
+
 ## 1.57
 
 ### Performances
