@@ -4,7 +4,7 @@
 
 ### À vérifier avant la mise à jour
 
-Le code écrit pour la version 1.57 compile sans modification, et les manifestes sont les mêmes. Les points suivants changent :
+Le code écrit pour la version 1.56 compile sans modification, et les manifestes sont les mêmes. Les points suivants changent :
 
 * **Fichiers stockés sans compression** : un fichier déjà compressé (jpeg, pdf, mp4...) est placé tel quel dans l'archive ZIP, avec la
   méthode `STORED`. Vérifier que le destinataire accepte ces entrées. Sinon, l'option `storeCompressed(false)` des
